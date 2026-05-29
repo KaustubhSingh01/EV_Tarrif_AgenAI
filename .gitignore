@@ -1,0 +1,15 @@
+# Virtual Environment
+env_EV_Agen/
+
+# Python & Jupyter Caches
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+
+# VS Code Settings
+.vscode/
+
+# Datasets (Prevents pushing massive CSV/JSON files to GitHub)
+*.csv
+*.json
+data/
