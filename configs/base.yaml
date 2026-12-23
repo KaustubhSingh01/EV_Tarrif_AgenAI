@@ -1,0 +1,35 @@
+# EV Tariff Optimization - Remastered: main configuration.
+# Validated by src/ev_tariff/config.py. Unknown keys are rejected.
+# Relative paths start at the repository root.
+
+edition: remastered
+seed: 20220713
+
+paths:
+  raw_dir: data/raw/UrbanEV        # override with the EV_TARIFF_RAW_DIR environment variable
+  processed_dir: data/processed
+  artifacts_dir: artifacts
+  logs_dir: logs
+
+data:
+  dataset_name: ST-EVCDP
+  timezone: Asia/Shanghai
+  raw_interval_minutes: 5
+  first_day: 2022-06-19
+  last_day: 2022-07-18
+  expected_zones: 247
+  expected_piles: 18061
+  expected_edges: 1006
+  slow_charger_kw: 7.0
+  flatline_hours: 12
+
+elasticity:
+  estimation_end: 2022-07-12       # the locked holdout never informs the estimate
+  log_offsets: [1.0, 0.1]
+  bootstrap_replicates: 500
+  confidence: 0.95
+  min_residual_sd: 0.05
+  placebo_lead_hours: 24
+  # Used only when the measured elasticity fails the decision rule. These are assumptions.
+  prior_own: [-0.8, -0.2]
+  prior_adjacent_cross: [0.0, 0.25]

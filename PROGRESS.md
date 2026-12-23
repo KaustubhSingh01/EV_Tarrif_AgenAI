@@ -7,9 +7,9 @@ Status, evidence and decisions for the rebuild described in [PLAN.md](PLAN.md). 
 
 | | |
 |---|---|
-| **Current phase and step** | Phase 0, step 0.4: commit the consolidated repo |
-| **Last completed gate** | None yet |
-| **Next exact action** | Commit Phase 0, run the Gate 0 checks, then start Phase 1 with `D:\ANACONDA\python.exe -m venv .venv` |
+| **Current phase and step** | Phase 2, step 2.1: identification audit |
+| **Last completed gate** | Gate 1, 2026-12-24 03:06, committed as `feat(remastered): add environment, data contracts and hourly panel` (Gate 0: `fe46cfb`) |
+| **Next exact action** | Write `src/ev_tariff/elasticity/estimate.py`, then run `scripts/run_pipeline.py --stages elasticity` |
 | **Active blockers** | None |
 | **Pending approvals** | Deletions (see the last section); Docker install, needed only for a live image build |
 
@@ -23,8 +23,8 @@ Every new shell starts with:
 
 `[ ]` pending, `[~]` in progress, `[x]` verified, `[!]` blocked
 
-- [~] **Phase 0** Environment discovery and consolidation
-- [ ] **Phase 1** Environment, scaffold, data contracts
+- [x] **Phase 0** Environment discovery and consolidation (`fe46cfb`)
+- [x] **Phase 1** Environment, scaffold, data contracts
 - [ ] **Phase 2** Elasticity and identification audit
 - [ ] **Phase 3** Leak-free probabilistic forecasting
 - [ ] **Phase 4** Optimization and independent benchmark
@@ -40,6 +40,7 @@ Limit: stop if `C:` drops by more than 0.3 GB (0.322e9 bytes) from the start.
 |---|---|---|---|
 | 2026-12-24, start | 4,684,955,648 | 134,781,374,464 | Before any file was written |
 | 2026-12-24 02:58, Phase 0 | 4,695,863,296 | 134,779,736,064 | After caches and repo consolidation |
+| 2026-12-24 03:06, Phase 1 | 4,694,466,560 | 134,019,883,008 | After installing 59 packages. `C:` has 9.5 MB more free than at the start |
 
 ## Environment and dependency audit
 
@@ -132,6 +133,78 @@ Archive move, SHA-256 before and after:
 1d4e2283e830cd37622f1565689d3656115f3d31dad12504abfa9c12c18dfa26  legacy/requirements_original.txt
 ```
 
+**Gate 0 passed.** Checks after commit `fe46cfb`:
+
+```
+branch: feat/remastered
+parent is 29dafab: OK
+> git fsck --full
+dangling blob ae547f0758071feeea556f863bfc0ad04b4c1316      (ledger draft replaced before the commit)
+fsck exit 0
+uncommitted files: 0
+tracked data/models: 0
+edition misnamed: 0
+```
+
+### Phase 1
+
+**1.0 Environment and smoke test.** The venv was created with `D:\ANACONDA\python.exe -m venv .venv`, uv was
+installed only inside it, and the packages were installed from the lockfile.
+
+```
+> pip install --cache-dir D:\DEV_CACHE\pip uv==0.14.0          exit 0
+> uv sync --frozen                                             exit 0   (Installed 59 packages in 919ms)
+ssl          D:\ANACONDA\Lib\ssl.py
+numpy 2.5.5  pandas 3.1.2  lightgbm 4.7.0  statsmodels 0.15.0  cvxpy 1.10.0
+clarabel 0.11.1  osqp 1.1.3  fastapi 0.168.4                   all under .venv\Lib\site-packages
+modules loaded: 1557 | module or path entries on C: []
+solvers: ['CLARABEL', 'SCS', 'SCIPY', 'HIGHS', 'OSQP']
+SMOKE TEST OK
+C: free 4693532672, change since start 0.008 GB (limit is a drop of 0.3)
+D: used by this install: 544 MB
+```
+
+Anaconda base kept the same 725 folders in `site-packages`. `fsutil hardlink list` shows installed files
+sharing storage with `D:\DEV_CACHE\uv`.
+
+**1.1 Units, proven from the raw files** (`artifacts/data_quality_report.json`). Dataset: ST-EVCDP,
+2022-06-19 00:00 to 2022-07-18 23:55, 8,640 timestamps.
+
+| File | Unit | Proof | Hourly rule |
+|---|---|---|---|
+| `volume.csv` | kWh per 5 min | Energy per active pile-hour in 158 slow-only zones has a median of 7.000 kW and a 99th percentile of 7.000 kW | Sum |
+| `duration.csv` | Pile-hours per 5 min | Hours where active time exceeds the pile count: 0 of 177,840 | Sum |
+| `occupancy.csv` | Piles in use | Every reading is a whole number | Mean and max |
+| `price.csv` | CNY per kWh | Range 0.25 to 1.47; unit documented by the dataset authors | Volume-weighted, plus a simple mean |
+| `distance.csv` | km | Median ratio to map distance 0.9989 | Not applicable |
+
+Price moves within 1.6% of zone-hours. Weighted and simple hourly prices differ by 0.00008 on average and
+0.20 at most. Timestamps behave like local time: dynamic zones are cheapest from 00:00 to 07:59 and dearest
+at 10-11 and 14-16.
+
+**1.2 Quality flags.** Nothing is clipped. 159 over-capacity readings, all in zone 715 (15 zone-hours). The
+first interval of 19 June holds 54% of a normal load. Zones 987 and 1160 have no energy in more than half
+of their hours. 70 zones have a constant run of 12 hours or more. Zone 1032 is listed as slow-only but
+delivers more power than slow chargers can.
+
+**Gate 1 passed.**
+
+```
+> python scripts/run_pipeline.py --stages ingest               exit 0, twice
+21977ef1b6a595c9  zone_adjacency.parquet
+e4e3a159cbb3a81c  zone_hour_panel.parquet
+9ac02fe4e52da5cb  zones_metadata.parquet
+identical across runs: True
+panel rows 177840 = 247 zones x 720 hours, missing values 0
+> ruff check src tests
+All checks passed!                                             exit 0
+> mypy src
+Success: no issues found in 9 source files                     exit 0
+> pytest tests/test_data_contracts.py -v
+18 passed in 1.89s                                             exit 0
+raw files changed today: 0
+```
+
 ## Decision log
 
 **D-001, 2026-12-24. One repository, history copied.** The real history was in
@@ -194,6 +267,19 @@ tests and type checks. The neural rung is a standalone script because it runs in
 **D-015, 2026-12-24. Wholesale cost is an assumption.** A public search did not find Shenzhen's 2022
 time-of-use schedule for these users. The cost curve takes its period boundaries from the tariffs in the
 data and its levels are labelled as assumed and varied.
+
+**D-016, 2026-12-24. Smaller dependency set.** scikit-learn is not installed: LightGBM's own training
+interface does not need it. statsmodels, httpx, mypy, pytest, ruff and uv are development-only. *Impact:* a
+leaner runtime image.
+
+**D-017, 2026-12-24. Posted price and paid price are kept apart.** The volume-weighted price is used for
+billing. Elasticity, features and tariff limits use the plain hourly average of the posted price.
+*Reason:* the weighted price depends on demand, which would bias a demand regression. *Impact:* both are
+matrices of `data/panel.py`, a module added to the target layout.
+
+**D-018, 2026-12-24. Elasticity is estimated on 19 June-12 July.** *Alternative:* all 30 days. *Reason:* an
+estimate that reaches the optimizer must not have seen the holdout. *Impact:* the 30-day result is still
+reported for comparison.
 
 ## Ready to delete, awaiting user confirmation
 
