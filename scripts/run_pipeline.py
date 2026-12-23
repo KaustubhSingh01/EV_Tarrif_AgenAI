@@ -12,6 +12,7 @@ from ev_tariff.logging_utils import configure_logging, get_logger, log_event
 
 STAGES: dict[str, Callable[[Config], dict[str, Any]]] = {
     "ingest": pipeline.run_ingest,
+    "elasticity": pipeline.run_elasticity,
 }
 
 

@@ -32,12 +32,13 @@ def haversine_km(lat: np.ndarray, lon: np.ndarray) -> np.ndarray:
 
 
 def synthetic_prices(zones: pd.DataFrame, n_days: int = N_DAYS) -> np.ndarray:
-    """Hourly prices. Dynamic zones follow a daily schedule that changes once, on day 15."""
+    """Hourly prices. Each dynamic zone changes its daily schedule twice, on its own days."""
     base = zones["base_price"].to_numpy()
     prices = np.tile(base, (n_days * 24, 1))
-    for column in np.flatnonzero(zones["is_dynamic"]):
+    for order, column in enumerate(np.flatnonzero(zones["is_dynamic"])):
         for day in range(n_days):
-            stretch = 1.0 if day < 15 else 0.6 + 0.1 * column
+            changes = (day >= 8 + 2 * order) + (day >= 15 + 2 * order)
+            stretch = (1.0, 0.5, 1.3)[changes]
             shape = 1 + (PRICE_SHAPE - 1) * stretch
             prices[day * 24 : (day + 1) * 24, column] = base[column] * shape
     return prices

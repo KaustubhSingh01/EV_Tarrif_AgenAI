@@ -7,9 +7,9 @@ Status, evidence and decisions for the rebuild described in [PLAN.md](PLAN.md). 
 
 | | |
 |---|---|
-| **Current phase and step** | Phase 2, step 2.1: identification audit |
-| **Last completed gate** | Gate 1, 2026-12-24 03:06, committed as `feat(remastered): add environment, data contracts and hourly panel` (Gate 0: `fe46cfb`) |
-| **Next exact action** | Write `src/ev_tariff/elasticity/estimate.py`, then run `scripts/run_pipeline.py --stages elasticity` |
+| **Current phase and step** | Phase 3, step 3.1: forecast splits, features and baselines |
+| **Last completed gate** | Gate 2, 2026-12-24 03:13, committed as `feat(remastered): add price-response audit and decision rule` (Gate 1: `53130a9`) |
+| **Next exact action** | Write `forecasting/splits.py`, `features/build.py` and `forecasting/baselines.py`, then their leakage tests |
 | **Active blockers** | None |
 | **Pending approvals** | Deletions (see the last section); Docker install, needed only for a live image build |
 
@@ -24,8 +24,8 @@ Every new shell starts with:
 `[ ]` pending, `[~]` in progress, `[x]` verified, `[!]` blocked
 
 - [x] **Phase 0** Environment discovery and consolidation (`fe46cfb`)
-- [x] **Phase 1** Environment, scaffold, data contracts
-- [ ] **Phase 2** Elasticity and identification audit
+- [x] **Phase 1** Environment, scaffold, data contracts (`53130a9`)
+- [x] **Phase 2** Elasticity and identification audit
 - [ ] **Phase 3** Leak-free probabilistic forecasting
 - [ ] **Phase 4** Optimization and independent benchmark
 - [ ] **Phase 5** Artifacts, daily job, monitoring, API
@@ -41,6 +41,7 @@ Limit: stop if `C:` drops by more than 0.3 GB (0.322e9 bytes) from the start.
 | 2026-12-24, start | 4,684,955,648 | 134,781,374,464 | Before any file was written |
 | 2026-12-24 02:58, Phase 0 | 4,695,863,296 | 134,779,736,064 | After caches and repo consolidation |
 | 2026-12-24 03:06, Phase 1 | 4,694,466,560 | 134,019,883,008 | After installing 59 packages. `C:` has 9.5 MB more free than at the start |
+| 2026-12-24 03:13, Phase 2 | 4,690,685,952 | 134,044,012,544 | `C:` has 5.7 MB more free than at the start |
 
 ## Environment and dependency audit
 
@@ -86,6 +87,8 @@ Filled in by later phases from saved artifacts. Audit figures below were recompu
 | Audit | Original random forest, as saved in the notebook | 5-minute rows, 13-18 July | RMSE 28.241, MAE 8.727, R2 0.9297 |
 | Audit | Same time yesterday, one line of code | The same 418,517 rows | RMSE 25.014, MAE 8.742, R2 0.9448 |
 | Audit | Notebook's "+28.27% revenue" | ACN sessions, fixed demand | 23.27 of the points are idle fees the baseline lacks |
+| Phase 2 | E1, loose price-response model | 247 zones, 19 June-12 July | -0.46, 95% interval -0.73 to -0.19 (association only) |
+| Phase 2 | E1-strict, the deciding model | Same | -1.26, 95% interval -3.30 to 0.78 (inconclusive) |
 
 ## Gate evidence
 
@@ -205,6 +208,85 @@ Success: no issues found in 9 source files                     exit 0
 raw files changed today: 0
 ```
 
+### Phase 2
+
+**2.1 How much does price really vary?** (`artifacts/elasticity_report.json`)
+
+- 108 zones have any price change; 57 are flagged `dynamic_pricing`. All 57 flagged zones have a real daily
+  swing (median 0.28 CNY/kWh). The other 51 have a median daily swing of 0.00: their prices drift slightly
+  but have no daily shape. Ignoring changes under 0.005 CNY leaves 107 zones, 50 of them unflagged.
+- Price is not a pure function of the clock: 102 of the 107 zones change their schedule across calendar
+  days, 5 repeat the same day, and none differs only between weekdays and weekends.
+- But schedule changes are small and concentrated. Once habits are removed, little is left:
+
+| Fixed effects | Residual SD of log price | Effective zones | Slope (SE) |
+|---|---|---|---|
+| zone | 0.1334 | 17.5 | -0.776 (0.134) |
+| zone + hour of week (E1) | 0.1245 | 18.8 | -0.463 (0.137) |
+| zone + date x hour | 0.1244 | 18.8 | -0.467 (0.136) |
+| zone x hour + date | 0.0264 | 6.1 | -1.263 (1.029) |
+| **zone x hour + date x hour (E1-strict)** | **0.0264** | **6.1** | **-1.259 (1.030)** |
+| zone x hour of week + date x hour | 0.0249 | 6.1 | -1.234 (0.933) |
+
+**2.2 Specifications.** 247 zones, 19 June-12 July. The interval is the wider of zone-clustered and day-block
+bootstrap (500 draws).
+
+| Spec | Estimate | 95% interval |
+|---|---|---|
+| E1, demand + 1 | -0.463 | -0.734 to -0.191 |
+| E1, demand + 0.1 | -0.488 | -0.820 to -0.156 |
+| E1, positive demand only | -0.388 | -0.587 to -0.188 |
+| E1, Poisson | -0.313 | -0.492 to -0.134 |
+| **E1-strict (decides)** | **-1.259** | **-3.302 to 0.784** |
+| E1-strict, Poisson (robustness only) | -0.520 | -1.442 to 0.401 |
+| E2, extra response in price-peak hours | +0.319 | -0.015 to 0.654 |
+| E2, extra response in load-peak hours | -0.105 | -0.378 to 0.169 |
+| E2, extra response in CBD zones | +2.630 | 1.746 to 3.514 |
+| E3, same hour, given neighbouring prices | -0.675 | -0.860 to -0.490 |
+| E3, price 1 h earlier / 1 h later | -0.186 / -0.068 | -0.310 to -0.061 / -0.176 to 0.039 |
+| E3, price 2 h earlier / 2 h later | +0.293 / +0.409 | 0.094 to 0.491 / 0.263 to 0.555 |
+| E4, linear, relative to zone mean | -0.464 | -0.698 to -0.231 |
+| E4-strict, linear, relative to zone-hour mean | -0.492 | -1.609 to 0.626 |
+
+**Reading.** E1 looks precise but cannot be read as cause and effect. It compares zones with different daily
+habits, and E2 shows the problem: it implies that demand *rises* with price in CBD zones. E3 shows no clean
+shifting pattern, because the 1-hour neighbours have the wrong sign. The strict model is clean but could only
+detect an elasticity beyond about -2.9. Linear and log-log slopes agree (-0.464 and -0.463), so the linear
+demand used by the optimizer is a fair local approximation.
+
+**2.3 Decision.**
+
+```
+every_step_is_identified            true
+negative_with_interval_below_zero   false
+enough_price_variation_left         false   (0.0264, the rule needs 0.05)
+placebo_finds_nothing               true    (weak evidence: +1.54, SE 1.75)
+sign_survives_dropping_any_zone     true    (-2.10 to -0.41)
+source: assumed_band   own: [-0.8, -0.2]   adjacent hours: [0.0, 0.25]
+```
+
+| Parameter used by the optimizer | Value | Status |
+|---|---|---|
+| Own-price elasticity | -0.8 to -0.2 | **Assumed.** E1's association (-0.46) lies inside it |
+| Adjacent-hour cross-elasticity | 0 to 0.25 | **Assumed** |
+
+**Gate 2 passed.**
+
+```
+> python scripts/run_pipeline.py --stages elasticity           exit 0, 30.8 s
+b8251a95d43a70ff  artifacts/elasticity_report.json
+> ruff check src tests scripts
+All checks passed!                                             exit 0
+> mypy src
+Success: no issues found in 11 source files                    exit 0
+> pytest tests/test_elasticity.py -v
+26 passed in 5.40s                                             exit 0
+edition misnamed: 0
+```
+
+The tests include a city where night discounts coincide with night habits and price has no effect at all. The
+loose model reports -0.55 there and calls it significant; the strict model reports 0.00.
+
 ## Decision log
 
 **D-001, 2026-12-24. One repository, history copied.** The real history was in
@@ -280,6 +362,16 @@ matrices of `data/panel.py`, a module added to the target layout.
 **D-018, 2026-12-24. Elasticity is estimated on 19 June-12 July.** *Alternative:* all 30 days. *Reason:* an
 estimate that reaches the optimizer must not have seen the holdout. *Impact:* the 30-day result is still
 reported for comparison.
+
+**D-019, 2026-12-24. The optimizer uses the assumed elasticity band.** The rule from D-005 was applied as
+written. *Alternative:* use E1's -0.46, which would present an association as a causal effect. *Impact:*
+every result that depends on price response is conditional on this assumption, so Phase 4 reports a sweep
+from -1.5 to 0. For scale, a published difference-in-differences study of public charging in Beijing found
+-0.95 overall and -0.46 for private drivers.
+
+**D-020, 2026-12-24. An unidentified model is a finding, not a crash.** If prices do not vary enough, the
+report says so, logs a warning and uses the band. *Reason:* tests showed that rounding noise in a price
+series could otherwise pass as variation and give an "elasticity" of 1.7e14.
 
 ## Ready to delete, awaiting user confirmation
 

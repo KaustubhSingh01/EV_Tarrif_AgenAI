@@ -96,7 +96,7 @@ class CityPanel:
     @property
     def weekday(self) -> IntArray:
         """Monday is 0."""
-        return self.timestamps.dayofweek.to_numpy(dtype=np.int64)
+        return self.timestamps.day_of_week.to_numpy(dtype=np.int64)
 
     @property
     def days(self) -> list[date]:
