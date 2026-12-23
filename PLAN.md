@@ -82,10 +82,10 @@ configs/        base.yaml, pricing_scenarios.yaml
 scripts/        env_d_drive.ps1, run_pipeline.py, run_daily_job.py, neural_rung.py
 src/ev_tariff/
   config.py  logging_utils.py  artifacts.py  pipeline.py  daily.py
-  data/          ingest.py, quality.py
+  data/          ingest.py, quality.py, panel.py
   features/      build.py
   elasticity/    estimate.py
-  forecasting/   splits.py, baselines.py, models.py, conformal.py
+  forecasting/   splits.py, models.py, conformal.py, metrics.py, backtest.py, neural.py
   optimization/  formulation.py, robust.py, policies.py, guardrails.py
   simulation/    evaluator.py
   monitoring/    drift.py
@@ -203,7 +203,7 @@ stratified by CBD and `dynamic_pricing`, to measure performance on unseen zones.
 | Rung | Model |
 |---|---|
 | 0 | Zone mean |
-| 1 | Lag 24 h; lag 168 h; weekday-aware persistence; mean of lags 24 and 168; same-hour mean of the last 7 days |
+| 1 | Lag 24 h; lag 168 h; weekday-aware persistence; mean of lags 24 and 168; same-hour mean of the last 7 days, plain and recency-weighted |
 | 2 | LightGBM on demand directly, and on the residual over a rung-1 baseline |
 | 3 | Quantile LightGBM (10%, 50%, 90%) with conformal calibration |
 | 4 | Small neural network, run with an existing `D:` PyTorch environment that is not modified |

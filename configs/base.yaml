@@ -33,3 +33,22 @@ elasticity:
   # Used only when the measured elasticity fails the decision rule. These are assumptions.
   prior_own: [-0.8, -0.2]
   prior_adjacent_cross: [0.0, 0.25]
+
+forecast:
+  train_start: 2022-06-26          # the first 7 days only provide lag history
+  folds:                           # every choice is made on these
+    - [2022-07-04, 2022-07-06]
+    - [2022-07-07, 2022-07-09]
+    - [2022-07-10, 2022-07-12]
+  holdout: [2022-07-13, 2022-07-18]  # scored once, after everything is frozen
+  unseen_zone_share: 0.2
+  interval_coverage: 0.8           # between the 10% and 90% quantiles
+  booster:
+    rounds: 300
+    learning_rate: 0.03
+    num_leaves: 31
+    min_data_in_leaf: 100
+    feature_fraction: 0.6
+    bagging_fraction: 0.8
+    lambda_l2: 5.0
+    zone_smoothing: 50.0           # shrinks the effect of single zones

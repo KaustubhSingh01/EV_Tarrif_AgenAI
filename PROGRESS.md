@@ -7,11 +7,11 @@ Status, evidence and decisions for the rebuild described in [PLAN.md](PLAN.md). 
 
 | | |
 |---|---|
-| **Current phase and step** | Phase 3, step 3.1: forecast splits, features and baselines |
-| **Last completed gate** | Gate 2, 2026-12-24 03:13, committed as `feat(remastered): add price-response audit and decision rule` (Gate 1: `53130a9`) |
-| **Next exact action** | Write `forecasting/splits.py`, `features/build.py` and `forecasting/baselines.py`, then their leakage tests |
-| **Active blockers** | None |
-| **Pending approvals** | Deletions (see the last section); Docker install, needed only for a live image build |
+| **Current phase and step** | Stopped at the end of Phase 3: `C:` limit exceeded |
+| **Last completed gate** | Gate 3, forecast conditions, 2026-12-24 03:30, committed as `feat(remastered): add leak-free day-ahead forecast with calibrated intervals` (Gate 2: `d6344a2`) |
+| **Next exact action** | After a decision on the crash dump: re-measure `C:`, then start Phase 4, step 4.1, with `configs/pricing_scenarios.yaml` and `optimization/formulation.py` |
+| **Active blockers** | `C:` is 486 MB below the start, over the 0.3 GB limit (D-023) |
+| **Pending approvals** | **Deleting the 492 MB crash dump `python.exe.55484.dmp`**; other deletions (see the last section); Docker install, needed only for a live image build |
 
 Every new shell starts with:
 
@@ -25,8 +25,8 @@ Every new shell starts with:
 
 - [x] **Phase 0** Environment discovery and consolidation (`fe46cfb`)
 - [x] **Phase 1** Environment, scaffold, data contracts (`53130a9`)
-- [x] **Phase 2** Elasticity and identification audit
-- [ ] **Phase 3** Leak-free probabilistic forecasting
+- [x] **Phase 2** Elasticity and identification audit (`d6344a2`)
+- [!] **Phase 3** Leak-free probabilistic forecasting: forecast gate passed, stopped on the `C:` limit (D-023)
 - [ ] **Phase 4** Optimization and independent benchmark
 - [ ] **Phase 5** Artifacts, daily job, monitoring, API
 - [ ] **Phase 6** Packaging, CI, full regression
@@ -42,6 +42,7 @@ Limit: stop if `C:` drops by more than 0.3 GB (0.322e9 bytes) from the start.
 | 2026-12-24 02:58, Phase 0 | 4,695,863,296 | 134,779,736,064 | After caches and repo consolidation |
 | 2026-12-24 03:06, Phase 1 | 4,694,466,560 | 134,019,883,008 | After installing 59 packages. `C:` has 9.5 MB more free than at the start |
 | 2026-12-24 03:13, Phase 2 | 4,690,685,952 | 134,044,012,544 | `C:` has 5.7 MB more free than at the start |
+| 2026-12-24 03:30, Phase 3 | 4,199,104,512 | 134,014,091,264 | **Over the limit:** `C:` has 486 MB less than at the start, all of it one crash dump (D-023) |
 
 ## Environment and dependency audit
 
@@ -89,6 +90,12 @@ Filled in by later phases from saved artifacts. Audit figures below were recompu
 | Audit | Notebook's "+28.27% revenue" | ACN sessions, fixed demand | 23.27 of the points are idle fees the baseline lacks |
 | Phase 2 | E1, loose price-response model | 247 zones, 19 June-12 July | -0.46, 95% interval -0.73 to -0.19 (association only) |
 | Phase 2 | E1-strict, the deciding model | Same | -1.26, 95% interval -3.30 to 0.78 (inconclusive) |
+| Phase 3 | lag 24 h | Hourly demand, 13-18 July | WAPE 19.04%, RMSE 262.4 kWh |
+| Phase 3 | lag 168 h | Hourly demand, 13-18 July | WAPE 22.25%, RMSE 348.6 kWh |
+| Phase 3 | 7-day same-hour mean | Hourly demand, 13-18 July | WAPE 16.98%, RMSE 241.8 kWh |
+| Phase 3 | recency-weighted same-hour mean | Hourly demand, 13-18 July | WAPE 16.51%, RMSE 227.5 kWh |
+| Phase 3 | LightGBM, residual | Hourly demand, 13-18 July | WAPE 15.63%, RMSE 223.7 kWh |
+| Phase 3 | 80% interval, calibrated | Same | Covers 84.1% |
 
 ## Gate evidence
 
@@ -287,6 +294,115 @@ edition misnamed: 0
 The tests include a city where night discounts coincide with night habits and price has no effect at all. The
 loose model reports -0.55 there and calls it significant; the strict model reports 0.00.
 
+### Phase 3
+
+Source: `artifacts/forecast_report.json`. Demand in kWh per zone-hour. Tuning = 4-12 July, holdout = 13-18 July.
+
+**3.1 Splits**
+
+| Block | Train | Score | Training rows | Scored rows | Shared days |
+|---|---|---|---|---|---|
+| fold 1 | 2022-06-26 to 2022-07-03 | 2022-07-04 to 2022-07-06 | 47,424 | 17,784 | 0 |
+| fold 2 | 2022-06-26 to 2022-07-06 | 2022-07-07 to 2022-07-09 | 65,208 | 17,784 | 0 |
+| fold 3 | 2022-06-26 to 2022-07-09 | 2022-07-10 to 2022-07-12 | 82,992 | 17,784 | 0 |
+| holdout | 2022-06-26 to 2022-07-12 | 2022-07-13 to 2022-07-18 | 100,776 | 35,568 | 0 |
+
+**3.2 Ladder**
+
+| Model | Tuning WAPE | Tuning RMSE | Holdout WAPE | Holdout RMSE |
+|---|---|---|---|---|
+| zone mean | 40.26% | 568.1 | 40.69% | 617.9 |
+| lag 24 h | 21.14% | 272.7 | 19.04% | 262.4 |
+| lag 168 h | 23.79% | 350.4 | 22.25% | 348.6 |
+| weekday-aware persistence | 21.29% | 299.5 | 18.92% | 278.3 |
+| mean of lags 24 and 168 | 19.00% | 257.9 | 17.71% | 249.6 |
+| 7-day same-hour mean | 18.95% | 266.9 | 16.98% | 241.8 |
+| recency-weighted same-hour mean | 18.52% | 245.6 | 16.51% | 227.5 |
+| LightGBM, direct | 17.74% | 249.4 | 15.71% | 226.9 |
+| LightGBM, residual, no zone identity | 17.47% | 238.7 | 15.64% | 221.4 |
+| **LightGBM, residual** | 17.41% | 238.4 | 15.63% | 223.7 |
+| GRU | 18.18% | 252.7 | not scored | not scored |
+
+How much the winner cuts the total absolute error, with 95% intervals from resampling whole days:
+
+| Against | Tuning | Better on days | Holdout | Better on days |
+|---|---|---|---|---|
+| lag 24 h | 17.7% (12.5% to 22.7%) | 9 of 9 | 17.9% (12.1% to 23.9%) | 6 of 6 |
+| lag 168 h | 26.8% (19.7% to 33.9%) | 9 of 9 | 29.8% (20.1% to 38.4%) | 6 of 6 |
+| 7-day same-hour mean | 8.1% (3.7% to 13.1%) | 9 of 9 | 8.0% (3.6% to 12.1%) | 5 of 6 |
+| recency-weighted same-hour mean | 6.0% (2.3% to 8.9%) | 8 of 9 | 5.4% (2.2% to 7.6%) | 5 of 6 |
+
+Winner on the holdout: MAE 76.2, pooled R2 0.969, within-zone R2 0.843, median zone WAPE
+21.0%, 90th percentile 48.4%.
+
+**3.3 80% intervals**
+
+| Block | Coverage, raw | Coverage, calibrated | Same, weighted by energy | Mean width |
+|---|---|---|---|---|
+| fold 1 | 70.8% | not calibrated | | |
+| fold 2 | 71.7% | 79.7% | 71.6% | 219 |
+| fold 3 | 75.2% | 83.2% | 82.3% | 275 |
+| Folds 2 and 3 | 73.4% | 81.5% | 77.1% | 247 |
+| **Holdout** | 77.0% | 84.1% | 82.2% | 252 |
+
+**3.4 Zones hidden from training** (49 zones)
+
+| Model | Tuning WAPE | Tuning RMSE | Holdout WAPE | Holdout RMSE |
+|---|---|---|---|---|
+| model that never saw these zones | 16.55% | 259.1 | 16.14% | 270.9 |
+| same, without zone identity | 16.33% | 254.9 | 16.05% | 269.5 |
+| model trained on all zones | 16.49% | 260.2 | 16.12% | 270.2 |
+| recency-weighted same-hour mean | 16.84% | 257.4 | 16.76% | 278.0 |
+| 7-day same-hour mean | 16.99% | 270.0 | 17.65% | 298.4 |
+| lag 24 h | 20.27% | 308.1 | 18.85% | 316.0 |
+| lag 168 h | 22.14% | 379.6 | 23.06% | 392.5 |
+
+**3.5 Holdout slices** (WAPE / RMSE)
+
+| Slice | LightGBM, residual | recency-weighted same-hour mean | lag 24 h |
+|---|---|---|---|
+| load peak hours | 11.5% / 230 | 11.8% / 231 | 13.5% / 265 |
+| other hours | 19.0% / 221 | 20.4% / 226 | 23.6% / 261 |
+| weekday | 14.9% / 212 | 15.4% / 215 | 18.9% / 263 |
+| weekend | 17.1% / 246 | 18.7% / 250 | 19.4% / 261 |
+| CBD zones | 20.0% / 157 | 21.0% / 159 | 21.9% / 167 |
+| other zones | 15.0% / 242 | 15.9% / 246 | 18.7% / 287 |
+| dynamic-price zones | 13.8% / 358 | 14.9% / 387 | 17.8% / 468 |
+| static-price zones | 19.4% / 163 | 20.0% / 150 | 21.7% / 154 |
+
+**3.6 Neural rung.** A GRU with 30,137 weights, trained in 14.2 s on the NVIDIA GeForce RTX 4050 Laptop GPU, scored
+18.18% WAPE and 252.7 RMSE: 4.5% and 6.0% worse than LightGBM. Not promoted. It gives up two
+training days for early stopping, which costs it something on so little data.
+
+**Weak spots**
+
+- The model forecasts too little energy in total: -4.9% on the tuning folds, -2.2% on the holdout. Demand was
+  growing, and a median forecast sits below the mean when errors are skewed.
+- In static-price zones it has the lower WAPE but a higher RMSE than the recency-weighted mean
+  (163 against 150).
+- For hidden zones on the tuning folds, its RMSE is no better than the recency-weighted mean.
+- Fold 2 contains a sudden jump in demand. Its calibrated interval covered only
+  71.6% of the energy.
+
+**Gate 3: every forecast condition passed. The drive limit was exceeded, so work stopped here.**
+
+```
+beats lag 24 h, lag 168 h, 7-day same-hour mean on WAPE and RMSE     tuning: true   holdout: true
+calibrated coverage between 75% and 85%                              tuning: 81.5%  holdout: 84.1%
+> python scripts/run_pipeline.py --stages forecast        exit 0, 27.2 s; second run byte-identical
+731c8ccdcaa53042  forecast_report.json    71c932239442419d  forecast_predictions.parquet
+> ruff check / ruff format --check / mypy src             all clean
+> pytest -q
+68 passed in 16.41s                                       exit 0
+  test_features_no_leakage.py 9 passed, test_forecasting.py 15 passed
+edition misnamed: 0
+C: free 4,199,104,512    change since start -485,851,136 bytes    LIMIT EXCEEDED, see D-023
+```
+
+The leakage test overwrites everything from the target day onward and requires identical inputs, models and
+predictions. A second test overwrites everything newer than 24 hours before each hour. It caught one
+baseline, the zone mean, using later hours of the previous day. No model input was affected; it is fixed.
+
 ## Decision log
 
 **D-001, 2026-12-24. One repository, history copied.** The real history was in
@@ -372,6 +488,30 @@ from -1.5 to 0. For scale, a published difference-in-differences study of public
 **D-020, 2026-12-24. An unidentified model is a finding, not a crash.** If prices do not vary enough, the
 report says so, logs a warning and uses the band. *Reason:* tests showed that rounding noise in a price
 series could otherwise pass as variation and give an "elasticity" of 1.7e14.
+
+**D-021, 2026-12-24 03:29. Forecast design frozen before the holdout was scored.** Config digest
+`98b630d22a6521c1`; SHA-256 of `features/build.py` plus `forecasting/*.py`, concatenated: `aec807889942ca3d`.
+Until this entry no code had scored 13-18 July with any model built in this phase. The simple baselines had
+been scored there earlier, while planning. Design: LightGBM on the residual over the recency-weighted
+same-hour mean, pinball loss in kWh, scale = mean of the last 24 h and 72 h, 300 trees; intervals from the
+10% and 90% models with conformal calibration in five size classes. *Alternatives tried on the tuning folds:*
+direct target (17.74% WAPE against 17.41%), squared-error loss, four other scales, averages of up to 14
+models (no better than one), no zone identity (17.47%), GRU (18.18%). *Impact:* the tuning scores are
+slightly optimistic, because this design was picked on those days. The holdout is not affected. Five other
+random seeds gave 17.47% to 17.58%.
+
+**D-022, 2026-12-24. Plan amendments for Phase 3.** The recency-weighted same-hour mean joins rung 1, because
+it is the strongest simple baseline and the winner models its residual. The gate still names the three
+baselines from the plan; the winner beats this one too. Baselines are built in `features/build.py`, so
+`baselines.py` was not needed; `metrics.py`, `backtest.py` and `neural.py` were added.
+
+**D-023, 2026-12-24 03:30. Work stopped: `C:` is 486 MB below the start, over the 0.3 GB limit.**
+*Cause:* a one-line check of the `btc` environment at 03:21 imported PyTorch and pandas together. Python
+crashed on exit inside `pyarrow\arrow.dll` (event log: process 55484, 03:22:17) and Windows wrote a 491,593,139-byte
+memory dump to the user's `CrashDumps` folder on `C:`. Free space fell by 491,581,440 bytes, so the dump explains
+all of it. *Effect on results:* none. The check only printed versions. GPU training imports neither pandas
+nor pyarrow and ran without a crash. `btc` was not changed. *Prevention:* no pandas next to PyTorch in that
+environment. *Waiting for:* permission to delete the dump.
 
 ## Ready to delete, awaiting user confirmation
 
