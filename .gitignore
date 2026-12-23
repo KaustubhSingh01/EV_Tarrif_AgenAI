@@ -1,15 +1,57 @@
-# Virtual Environment
+# EV Tariff Optimization - Remastered
+#
+# Folder rules start with "/" on purpose. An unanchored "data/" would also hide
+# src/ev_tariff/data/, which is source code.
+
+# Local data, models and generated output
+/data/
+/models/
+/artifacts/
+/logs/
+/tmp/
+
+# Stale nested clone from the old layout (kept on disk, never tracked)
+/EV_Tarrif_AgenAI/
+
+# Model, dataset and database files, wherever they appear
+*.pkl
+*.joblib
+*.h5
+*.keras
+*.pt
+*.pth
+*.onnx
+*.parquet
+*.duckdb
+*.sqlite
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm
+*.db
+*.xlsx
+
+# Virtual environments
+/.venv/
 env_EV_Agen/
 
-# Python & Jupyter Caches
+# Python, notebook and tool caches
 __pycache__/
 *.py[cod]
+*.egg-info/
+/build/
+/dist/
 .ipynb_checkpoints/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
 
-# VS Code Settings
+# Secrets and logs
+.env
+.env.*
+*.log
+
+# Editor settings
 .vscode/
-
-# Datasets (Prevents pushing massive CSV/JSON files to GitHub)
-*.csv
-*.json
-data/
+.idea/
