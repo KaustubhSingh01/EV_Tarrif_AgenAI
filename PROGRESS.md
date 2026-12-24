@@ -8,7 +8,7 @@ Status, evidence and decisions for the rebuild described in [PLAN.md](PLAN.md). 
 | | |
 |---|---|
 | **Current phase and step** | Phase 6 complete. Next: Phase 7, step 1 (README from a saved run) |
-| **Last completed gate** | Gate 6, 2026-12-24 15:35, committed with this entry |
+| **Last completed gate** | Gate 6, 2026-12-24 15:25, committed with this entry |
 | **Next exact action** | Add `reporting/readme_tables.py`, rewrite `readme.md`, run the pipeline once more, close the ledger |
 | **Active blockers** | Live image build only: `[BLOCKED: Confirm Docker disk image is on D:\]`. CI builds the image after the first push |
 | **Pending approvals** | Deletions (see the last section); Docker install, needed only for a live image build |
@@ -46,7 +46,7 @@ Limit: stop if `C:` drops by more than 0.3 GB (0.322e9 bytes) from the start.
 | 2026-12-24, start of Phase 4 | 4,651,225,088 | not recorded | Crash dump deleted with approval. `C:` has 33.7 MB less than at the start |
 | 2026-12-24 14:57, Phase 4 | 4,620,095,488 | 134,000,746,496 | `C:` has 64.9 MB less than at the start |
 | 2026-12-24 15:20, Phase 5 | 4,603,547,648 | 133,951,983,616 | `C:` has 81.4 MB less than at the start |
-| 2026-12-24 15:35, Phase 6 | 4,602,380,288 | 133,847,121,920 | `C:` has 82.6 MB less than at the start. A clean clone and an image dry run are on `D:` |
+| 2026-12-24 15:25, Phase 6 | 4,602,380,288 | 133,847,121,920 | `C:` has 82.6 MB less than at the start. A clean clone and an image dry run are on `D:` |
 
 ## Environment and dependency audit
 
@@ -628,7 +628,7 @@ Fresh clone of `b352540`, new environment from `uv.lock`, no data, `EV_TARIFF_RA
 > pytest -q (13 files, five parallel parts)
   93 + 52 + 16 + 47 + 66 = 274 passed, 2 skipped, 0 failed, all exit 0
 SKIPPED [1] tests\test_data_contracts.py:169: the raw Shenzhen files are not available
-SKIPPED [1] tests\test_forecasting.py:216: the raw Shenzhen files are not available
+SKIPPED [1] tests\test_forecasting.py:216: run the forecast stage first
 ```
 
 The same commands in this folder, with the raw data present:
@@ -646,7 +646,8 @@ Dry run: only the files the Dockerfile copies, `uv sync --locked --no-dev`, the 
   dev tools installed: none
   without artifacts:  /health 200, /ready 503 "no intact model run, no published tariff", health check command 200
   with artifacts:     /ready 200, /tariffs/102 200
-Every locked package resolves for x86_64 Linux (uv sync --dry-run --python-platform x86_64-manylinux_2_28)
+uv sync --locked --dry-run --python-platform x86_64-manylinux_2_28     exit 0, development tools included
+  all 59 third-party packages in uv.lock have a wheel for 64-bit Linux
 docker build:  [BLOCKED: Confirm Docker disk image is on D:\]  Docker is not installed. CI builds the image on GitHub
 ```
 
@@ -656,7 +657,7 @@ not run yet, because nothing was pushed.
 Branch against `origin/master`: 79 files, no data, model, database or archive. The one CSV is the synthetic zone list.
 
 ```
-C:\ paths            1, in a saved warning inside the original notebook, unchanged and already public
+C:\ paths            1, in a saved warning inside the original notebook, same file as on origin/master
 possible secrets     1, the same notebook: base64 image data, not in any code cell (false alarm)
 edition misnamed     0
 C: free 4,602,380,288    change since start -82,575,360 bytes    within the limit

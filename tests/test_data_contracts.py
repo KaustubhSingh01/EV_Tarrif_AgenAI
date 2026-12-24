@@ -35,6 +35,16 @@ def test_panel_shape_spacing_and_keys(panel: pd.DataFrame) -> None:
     assert panel.isna().sum().sum() == 0
 
 
+def test_hours_are_local_time(city: CityPanel, city_config: Config) -> None:
+    """Finding B2: read as UTC, the cheap hours after midnight would move to the afternoon."""
+    report = read_json(city_config.paths.artifacts_dir / QUALITY_REPORT)
+    assert report["dataset"]["timezone"] == "Asia/Shanghai"
+    assert report["time_zone_evidence"]["cheapest_hours_in_dynamic_zones"] == list(range(8))
+    dynamic = city.posted[:, city.zones["is_dynamic"].to_numpy(dtype=bool)].mean(axis=1)
+    by_hour = dynamic.reshape(-1, 24).mean(axis=0)
+    assert by_hour[:8].max() < by_hour[8:].min()
+
+
 def test_hourly_totals_match_the_raw_files(panel: pd.DataFrame, raw: RawCity) -> None:
     energy = panel.groupby("zone_id")["energy_kwh"].sum().to_numpy()
     np.testing.assert_allclose(energy, raw.volume_kwh.sum(axis=0), rtol=1e-12)
@@ -175,6 +185,7 @@ def test_real_panel_contract(real_config: Config) -> None:
     assert report["dataset"]["piles"] == 18_061
     assert report["dataset"]["directed_edges"] == 1_006
     assert report["units"]["volume"]["implied_kw"]["p50"] == pytest.approx(7.0, rel=1e-3)
+    assert report["time_zone_evidence"]["cheapest_hours_in_dynamic_zones"] == list(range(8))
     assert report["flags"]["over_capacity_zones"] == [715]
     assert report["flags"]["over_capacity_readings"] == 159
     assert report["zones"]["flagged_dynamic"] == 57

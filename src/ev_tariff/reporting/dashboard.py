@@ -1,7 +1,7 @@
 """One self-contained HTML page with the saved results of one run.
 
-Nothing is modelled here. Every number on the page, including those in the text, is read from the
-files of the run, so the page can never disagree with them.
+Nothing is modelled here. Every number on the page, including those in the text, comes from the
+files of the run through results.py, so the page can never disagree with them.
 """
 
 import json
@@ -10,23 +10,33 @@ from dataclasses import dataclass
 from html import escape
 from pathlib import Path
 from string import Template
-from typing import Any, Self
+from typing import Any
 
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 from plotly.offline import get_plotlyjs
 
-from ev_tariff.artifacts import (
-    BENCHMARK_REPORT,
-    ELASTICITY_REPORT,
-    FORECAST_REPORT,
-    PREDICTIONS_FILE,
-    TARIFFS_FILE,
-    Run,
-    read_json,
-)
+from ev_tariff.artifacts import Run
 from ev_tariff.data.panel import FloatArray
+from ev_tariff.reporting.results import (
+    NAME,
+    SAME_BILL,
+    WITHOUT_CAP,
+    Results,
+    Tariff,
+    assumptions,
+    compared_tariffs,
+    gain,
+    measured_responses,
+    response_table,
+    response_text,
+    stress_levels,
+    stress_table,
+    stress_text,
+    tiles,
+    where_the_gain_comes_from,
+)
 from ev_tariff.simulation.benchmark import (
     AT_CAP,
     FLAT,
@@ -49,48 +59,6 @@ COLOR = {
     FLAT: "#00a888",
     HISTORICAL: MUTED,
 }
-NAME = {
-    HISTORICAL: "Historical tariff",
-    FLAT: "Flat, same daily average",
-    AT_CAP: "Flat at the highest price",
-    TIME_OF_USE: "Time of use",
-    POINT: "Optimizer, single forecast",
-    STOCHASTIC: "Risk-aware optimizer (used)",
-    ORACLE: "Perfect foresight",
-}
-SPECIFICATIONS = {
-    "E1-strict": "Across days (decides)",
-    "E1-strict Poisson, robustness only": "Across days, Poisson",
-    "E1 log-log, demand + 1": "Across hours",
-    "E1 Poisson (PPML)": "Across hours, Poisson",
-}
-
-
-@dataclass(frozen=True)
-class Results:
-    manifest: dict[str, Any]
-    benchmark: dict[str, Any]
-    forecast: dict[str, Any]
-    elasticity: dict[str, Any]
-    tariffs: pd.DataFrame
-    predictions: pd.DataFrame
-
-    @classmethod
-    def load(cls, run: Run) -> Self:
-        predictions = pd.read_parquet(run.folder / PREDICTIONS_FILE)
-        return cls(
-            manifest=run.manifest,
-            benchmark=read_json(run.folder / BENCHMARK_REPORT),
-            forecast=read_json(run.folder / FORECAST_REPORT),
-            elasticity=read_json(run.folder / ELASTICITY_REPORT),
-            tariffs=pd.read_parquet(run.folder / TARIFFS_FILE),
-            predictions=predictions[predictions["block"] == "holdout"],
-        )
-
-    def matrix(self, policy: str, column: str) -> pd.DataFrame:
-        """Hours by zones."""
-        rows = self.tariffs[self.tariffs["policy"] == policy]
-        return rows.pivot(index="timestamp", columns="zone_id", values=column)
 
 
 @dataclass(frozen=True)
@@ -107,18 +75,6 @@ class Card:
 
 def _rounded(values: Iterable[float], digits: int = 4) -> list[float]:
     return [round(float(value), digits) for value in values]
-
-
-def _signed(value: float, digits: int = 1) -> str:
-    return f"{value:+.{digits}f}%"
-
-
-def _change(new: float, old: float) -> float:
-    return 100 * (new / old - 1)
-
-
-def _clock(hours: Sequence[int]) -> str:
-    return f"{min(hours):02d}:00 to {max(hours) + 1:02d}:00"
 
 
 def _axis(title: str, **options: Any) -> dict[str, Any]:
@@ -168,14 +124,6 @@ def _line(
 def hourly_card(results: Results) -> Card:
     hourly = results.benchmark["hourly"]
     before, after = hourly[HISTORICAL], hourly[STOCHASTIC]
-    night = results.benchmark["assumed"]["costs"]["valley_hours"]
-    day = [hour for hour in range(24) if hour not in night]
-
-    def paid(profile: dict[str, list[float]], hours: list[int]) -> float:
-        load, price = np.array(profile["load_kw"])[hours], np.array(profile["price_paid"])[hours]
-        return float((load * price).sum() / load.sum())
-
-    load = np.array(before["load_kw"])
     traces = []
     for row, (key, scale) in enumerate((("price_paid", 1.0), ("load_kw", 1e-3)), start=1):
         for policy, profile in ((HISTORICAL, before), (STOCHASTIC, after)):
@@ -199,14 +147,6 @@ def hourly_card(results: Results) -> Card:
         yaxis=_axis("Price paid, CNY/kWh", domain=[0.56, 1.0], rangemode="tozero"),
         yaxis2=_axis("City load, MW", domain=[0.0, 0.44], rangemode="tozero"),
     )
-    text = (
-        f"{100 * load[night].sum() / load.sum():.0f}% of the energy is sold from {_clock(night)}."
-        f" There the optimizer changes the price paid from {paid(before, night):.2f} to"
-        f" {paid(after, night):.2f} CNY/kWh. In the other hours it goes from"
-        f" {paid(before, day):.2f} to {paid(after, day):.2f}. The rule caps the plain average of"
-        " the 24 hourly prices, so a dearer hour with many customers can be offset by a cheaper"
-        " hour with few."
-    )
     rows = [
         [
             f"{hour:02d}:00",
@@ -218,6 +158,7 @@ def hourly_card(results: Results) -> Card:
         for hour in range(24)
     ]
     head = ["Hour", "Paid, historical", "Paid, optimized", "MW, historical", "MW, optimized"]
+    text = where_the_gain_comes_from(results)
     return Card("hourly", "Price and load by hour", text, figure, head, rows)
 
 
@@ -273,50 +214,44 @@ def heatmap_card(results: Results) -> Card:
 
 
 def pareto_card(results: Results) -> Card:
-    policies, fairness = results.benchmark["policies"], results.benchmark["fairness"]
-    points = [
-        (NAME[name], row, bool(row["rule_violations"]), name == STOCHASTIC)
-        for name, row in policies.items()
-    ]
-    points += [
-        ("Optimizer without the average cap", fairness["none"], True, False),
-        ("Optimizer, usual bill held constant", fairness["average and bill"], False, False),
-    ]
-    points.sort(key=lambda point: point[1]["average_price_paid"])
+    tariffs = compared_tariffs(results)
     place = {
         NAME[HISTORICAL]: "bottom right",
-        "Optimizer, usual bill held constant": "top left",
+        SAME_BILL: "top left",
         NAME[POINT]: "top left",
         NAME[AT_CAP]: "top left",
-        "Optimizer without the average cap": "bottom left",
+        WITHOUT_CAP: "bottom left",
     }
     figure = _figure(
         [
             go.Scatter(
-                x=[round(row["average_price_paid"], 4)],
-                y=[round(row["operating_value_cny"] / 1e6, 3)],
+                x=[round(one.scores["average_price_paid"], 4)],
+                y=[round(one.scores["operating_value_cny"] / 1e6, 3)],
                 mode="markers+text",
-                text=[name],
-                textposition=place.get(name, "bottom right"),
-                textfont={"color": INK if used else MUTED, "size": 12},
+                text=[one.name],
+                textposition=place.get(one.name, "bottom right"),
+                textfont={"color": INK if one.used else MUTED, "size": 12},
                 marker={
-                    "size": 13 if used else 10,
-                    "color": SURFACE if breaks else (COLOR[STOCHASTIC] if used else MUTED),
-                    "line": {"width": 2, "color": MUTED if breaks else SURFACE},
+                    "size": 13 if one.used else 10,
+                    "color": SURFACE
+                    if one.breaks_rules
+                    else (COLOR[STOCHASTIC] if one.used else MUTED),
+                    "line": {"width": 2, "color": MUTED if one.breaks_rules else SURFACE},
                 },
-                customdata=[[row["margin_cny"] / 1e6, row["overload_kwh"] / 1e3]],
+                customdata=[[one.scores["margin_cny"] / 1e6, one.scores["overload_kwh"] / 1e3]],
                 hovertemplate=(
-                    f"{name}<br>%{{y:.2f}} million CNY operating value<br>%{{x:.3f}} CNY/kWh paid"
+                    f"{one.name}<br>%{{y:.2f}} million CNY operating value"
+                    "<br>%{x:.3f} CNY/kWh paid"
                     "<br>%{customdata[0]:.2f} million CNY margin"
                     "<br>%{customdata[1]:.0f} MWh above the limit<extra></extra>"
                 ),
                 showlegend=False,
                 cliponaxis=False,
             )
-            for name, row, breaks, used in points
+            for one in tariffs
         ],
         480,
-        xaxis=_axis("Average price customers pay, CNY/kWh", range=_padded(points, 0.3)),
+        xaxis=_axis("Average price customers pay, CNY/kWh", range=_padded(tariffs, 0.3)),
         yaxis=_axis("Operating value, million CNY", rangemode="tozero"),
     )
     text = (
@@ -326,16 +261,16 @@ def pareto_card(results: Results) -> Card:
     )
     rows = [
         [
-            name,
-            f"{row['operating_value_cny'] / 1e3:,.0f}",
-            f"{row['margin_cny'] / 1e3:,.0f}",
-            f"{row['average_price_paid']:.3f}",
-            f"{row['zone_peaks_kw'] / 1e3:.1f}",
-            f"{row['peak_to_average']:.3f}",
-            f"{row['overload_kwh'] / 1e3:.1f}",
-            "yes" if breaks else "no",
+            one.name,
+            f"{one.scores['operating_value_cny'] / 1e3:,.0f}",
+            f"{one.scores['margin_cny'] / 1e3:,.0f}",
+            f"{one.scores['average_price_paid']:.3f}",
+            f"{one.scores['zone_peaks_kw'] / 1e3:.1f}",
+            f"{one.scores['peak_to_average']:.3f}",
+            f"{one.scores['overload_kwh'] / 1e3:.1f}",
+            "yes" if one.breaks_rules else "no",
         ]
-        for name, row, breaks, _ in points
+        for one in tariffs
     ]
     head = [
         "Tariff",
@@ -350,30 +285,22 @@ def pareto_card(results: Results) -> Card:
     return Card("pareto", "Operator value and what customers pay", text, figure, head, rows)
 
 
-def _padded(points: Sequence[tuple[str, dict[str, Any], bool, bool]], share: float) -> list[float]:
+def _padded(tariffs: Sequence[Tariff], share: float) -> list[float]:
     """Axis range with room for the labels beside the outermost points."""
-    prices = [row["average_price_paid"] for _, row, _, _ in points]
+    prices = [one.scores["average_price_paid"] for one in tariffs]
     room = share * (max(prices) - min(prices))
     return [min(prices) - room, max(prices) + room / 4]
 
 
 def stress_card(results: Results) -> Card:
-    stress = results.benchmark["stress_own_elasticity"]
-    levels = sorted(stress, key=float)
+    stress, levels = results.benchmark["stress_own_elasticity"], stress_levels(results)
     drawn = (STOCHASTIC, POINT, FLAT)  # more crossing lines could not be told apart by color
-    shown = (*drawn, TIME_OF_USE, ORACLE)
     worst = levels[0]
-
-    def gain(level: str, policy: str) -> float:
-        row = stress[level]
-        value = row[policy]["operating_value_cny"]
-        return _change(value, row[HISTORICAL]["operating_value_cny"])
-
     figure = _figure(
         [
             _line(
                 [float(level) for level in levels],
-                _rounded([gain(level, policy) for level in levels], 2),
+                _rounded([gain(stress[level], policy) for level in levels], 2),
                 NAME[policy],
                 COLOR[policy],
                 hovertemplate="%{y:+.1f}%",
@@ -396,7 +323,7 @@ def stress_card(results: Results) -> Card:
                 {
                     "text": NAME[policy],
                     "x": float(worst),
-                    "y": gain(worst, policy),
+                    "y": gain(stress[worst], policy),
                     "xanchor": "right",
                     "xshift": -8,
                     "showarrow": False,
@@ -406,14 +333,8 @@ def stress_card(results: Results) -> Card:
             ),
         ],
     )
-    text = (
-        "Each tariff was set without knowing how drivers would react. Here the simulated drivers"
-        f" react more strongly (left) or hardly at all (right). At {worst} the risk-aware tariff"
-        f" ends {_signed(gain(worst, STOCHASTIC))} against the historical one, the single-forecast"
-        f" tariff {_signed(gain(worst, POINT))}."
-    )
-    rows = [[level, *(_signed(gain(level, policy)) for policy in shown)] for level in levels]
-    head = ["Elasticity", *(NAME[policy] for policy in shown)]
+    text = f"{stress_text(results)} Stronger reactions are on the left."
+    head, rows = stress_table(results, (*drawn, TIME_OF_USE, ORACLE))
     return Card("stress", "If drivers react differently than assumed", text, figure, head, rows)
 
 
@@ -438,15 +359,9 @@ def _reference_name(text: str, **where: Any) -> dict[str, Any]:
 
 
 def elasticity_card(results: Results) -> Card:
-    report = results.elasticity
-    decision = report["decision"]
-    found = {
-        label: report["specifications"][key]["coefficients"]["log_price"]
-        for key, label in SPECIFICATIONS.items()
-    }
-    rows = [(label, one["estimate"], *one["ci"]) for label, one in found.items()]
-    labels = list(found)[::-1]
-    values, low, high = np.array([row[1:] for row in rows], dtype=np.float64)[::-1].T
+    decision, found = results.elasticity["decision"], measured_responses(results)
+    labels = [row[0] for row in found][::-1]
+    values, low, high = np.array([row[1:] for row in found], dtype=np.float64)[::-1].T
     figure = _figure(
         [
             go.Scatter(
@@ -490,22 +405,8 @@ def elasticity_card(results: Results) -> Card:
             },
         ],
     )
-    strict = rows[0]
-    measured = decision["source"] == "measured"
-    text = (
-        "Tariffs follow the clock, and so do drivers, so comparing hours shows an association, not"
-        " an effect. Comparing the same zone and hour across days is stricter. It gives"
-        f" {strict[1]:.2f} with a 95% interval from {strict[2]:.2f} to {strict[3]:.2f}. "
-        + (
-            "It passed the rule set before the estimate, so the optimizer uses it."
-            if measured
-            else "That settles nothing, so the optimizer uses an assumed range instead:"
-            f" {decision['own'][0]} to {decision['own'][1]} (shaded). It is an assumption, not a"
-            " measurement."
-        )
-    )
-    table = [[label, f"{mid:.2f}", f"{a:.2f} to {b:.2f}"] for label, mid, a, b in rows]
-    head = ["Comparison", "Elasticity", "95% interval"]
+    text = f"{response_text(results)} The shaded area is the range in use."
+    head, table = response_table(results)
     return Card("elasticity", "What the data say about price response", text, figure, head, table)
 
 
@@ -584,80 +485,6 @@ def zone_card(results: Results) -> tuple[Card, dict[str, dict[str, list[float]]]
 # --- Page -----------------------------------------------------------------------------------
 
 
-def tiles(results: Results) -> list[tuple[str, str, str]]:
-    """Label, value and note of each headline number."""
-    report = results.benchmark
-    before, after = report["policies"][HISTORICAL], report["policies"][STOCHASTIC]
-    gains = report["random_worlds"]["policies"][STOCHASTIC]["gain_pct"]
-    bill = report["fairness"]["average and bill"]
-    scores = results.forecast["holdout"]["scores"]
-    simple = "7-day same-hour mean"
-
-    def gain(reference: str) -> tuple[str, str]:
-        found = gains[f"operating_value_vs_{reference}"]
-        return _signed(found["mean"], 0), f"{found['low']:+.0f}% to {found['high']:+.0f}%"
-
-    against_old, against_flat = gain(HISTORICAL), gain(FLAT)
-    worlds = report["random_worlds"]["worlds"]
-    return [
-        (
-            "Operating value against the historical tariff",
-            against_old[0],
-            f"{against_old[1]} in {worlds} simulated worlds",
-        ),
-        (
-            "Against a flat tariff with the same daily average",
-            against_flat[0],
-            f"{against_flat[1]} in the same worlds",
-        ),
-        (
-            "What customers pay per kWh",
-            _signed(_change(after["average_price_paid"], before["average_price_paid"])),
-            f"{before['average_price_paid']:.2f} to {after['average_price_paid']:.2f} CNY",
-        ),
-        (
-            "Operating value if the usual bill may not rise",
-            _signed(_change(bill["operating_value_cny"], before["operating_value_cny"])),
-            f"margin {_signed(_change(bill['margin_cny'], before['margin_cny']))}",
-        ),
-        (
-            "Energy above the assumed grid limit",
-            _signed(_change(after["overload_kwh"], before["overload_kwh"]), 0),
-            f"{before['overload_kwh'] / 1e3:.0f} to {after['overload_kwh'] / 1e3:.0f} MWh",
-        ),
-        (
-            "Forecast error (WAPE)",
-            f"{100 * scores[results.forecast['winner']]['wape']:.1f}%",
-            f"{100 * scores[simple]['wape']:.1f}% for the {simple}",
-        ),
-    ]
-
-
-def assumptions(results: Results) -> list[tuple[str, str]]:
-    assumed = results.benchmark["assumed"]
-    costs, limits, response = assumed["costs"], assumed["limits"], assumed["demand_response"]
-    energy = costs["energy_per_kwh"]["base"]
-    return [
-        (
-            "Energy cost",
-            f"{energy['valley']} CNY/kWh from {_clock(costs['valley_hours'])}, {energy['peak']} in"
-            f" peak hours, {energy['shoulder']} otherwise",
-        ),
-        ("Peak charge", f"{costs['peak_charge_per_kw_day']} CNY per kW and day, per zone"),
-        ("Overload", f"{costs['overload_per_kwh']} CNY per kWh above the local limit"),
-        (
-            "Local limit",
-            f"{limits['grid_share_of_peak']} x the highest load the zone has carried before",
-        ),
-        (
-            "Price response",
-            f"own-price elasticity {response['own'][0]} to {response['own'][1]}, shifting to"
-            f" neighbouring hours {response['adjacent_cross'][0]} to"
-            f" {response['adjacent_cross'][1]}",
-        ),
-    ]
-
-
 def _table(head: Sequence[str], rows: Sequence[Sequence[Any]], key: str) -> str:
     def cells(tag: str, values: Sequence[Any]) -> str:
         return "".join(f"<{tag}>{escape(str(value))}</{tag}>" for value in values)
@@ -695,9 +522,9 @@ def render(results: Results) -> str:
     ]
     options = "".join(f"<option>{key}</option>" for key in zone_data)
     picker = f'<label class="picker">Zone <select id="zone-picker">{options}</select></label>'
-    days, manifest = results.benchmark["days"], results.manifest
+    manifest = results.manifest
     return Template(TEMPLATE.read_text(encoding="utf-8")).substitute(
-        days=f"{days[0]} to {days[-1]}",
+        days=results.days,
         policies=len(results.benchmark["policies"]),
         zones=results.benchmark["zones"],
         tiles="".join(

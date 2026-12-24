@@ -17,7 +17,8 @@ from ev_tariff.artifacts import (
 )
 from ev_tariff.config import Config
 from ev_tariff.pipeline import run_dashboard
-from ev_tariff.reporting.dashboard import TEMPLATE, Results, render, tiles
+from ev_tariff.reporting.dashboard import TEMPLATE, render
+from ev_tariff.reporting.results import Results, tiles
 from ev_tariff.simulation.benchmark import HISTORICAL, STOCHASTIC
 
 

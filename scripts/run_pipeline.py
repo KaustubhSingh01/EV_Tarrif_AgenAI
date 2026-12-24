@@ -18,13 +18,18 @@ STAGES: dict[str, Callable[[Config], dict[str, Any]]] = {
     "optimize": pipeline.run_optimize,
     "bundle": pipeline.run_bundle,
     "dashboard": pipeline.run_dashboard,
+    "readme": pipeline.run_readme,
 }
+ON_REQUEST = ("readme",)  # changes a tracked file, so it runs only when named
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", default="configs/base.yaml")
-    parser.add_argument("--stages", nargs="+", choices=STAGES, default=list(STAGES))
+    usual = [name for name in STAGES if name not in ON_REQUEST]
+    parser.add_argument(
+        "--stages", nargs="+", choices=STAGES, default=usual, help="default: all except readme"
+    )
     parser.add_argument("--workers", type=int, default=4, help="processes for the benchmark")
     parser.add_argument("--use-run", metavar="RUN_ID", help="only go back to an earlier saved run")
     args = parser.parse_args()

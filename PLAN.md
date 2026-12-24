@@ -89,7 +89,7 @@ src/ev_tariff/
   optimization/  response.py, rules.py, limits.py, formulation.py, robust.py, guardrails.py, policies.py
   simulation/    evaluator.py, oracle.py, window.py, judge.py, benchmark.py
   monitoring/    drift.py
-  reporting/     dashboard.py, dashboard.html, readme_tables.py
+  reporting/     results.py, dashboard.py, dashboard.html, readme_tables.py
   serving/       store.py, api.py
 tests/          one file per contract, plus a synthetic city fixture
 legacy/         original notebook, its requirements and the audit report

@@ -1,6 +1,7 @@
 """The stages of the offline pipeline. Each one reads files, writes files and returns a summary."""
 
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 from ev_tariff.artifacts import (
@@ -47,6 +48,7 @@ from ev_tariff.forecasting.splits import day_range
 from ev_tariff.logging_utils import get_logger, log_event
 from ev_tariff.monitoring.drift import input_reference
 from ev_tariff.reporting.dashboard import write_dashboard
+from ev_tariff.reporting.readme_tables import write_readme
 from ev_tariff.simulation.benchmark import FLAT, HISTORICAL, STOCHASTIC, run_benchmark
 from ev_tariff.simulation.window import ForecastArchive
 
@@ -209,4 +211,15 @@ def run_dashboard(config: Config) -> dict[str, Any]:
     run = load_run(artifacts)
     path = write_dashboard(run, artifacts / DASHBOARD_FILE)
     log_event(logger, "dashboard_written", run_id=run.run_id, kilobytes=path.stat().st_size // 1024)
+    return {"run_id": run.run_id, "path": path}
+
+
+def run_readme(config: Config, path: Path | None = None) -> dict[str, Any]:
+    """Write the results of the latest run into the README.
+
+    It changes a tracked file, so the command line runs it only when asked.
+    """
+    run = load_run(config.paths.artifacts_dir)
+    path = write_readme(run, path or repo_root() / "readme.md")
+    log_event(logger, "readme_written", run_id=run.run_id, path=path.name)
     return {"run_id": run.run_id, "path": path}
