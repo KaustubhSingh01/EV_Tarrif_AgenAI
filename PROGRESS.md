@@ -738,6 +738,40 @@ D: free 133,642,780,672    change since start -1,138,593,792 bytes
 
 **Gate 7: passed.** Open: the image build and the first CI run, which both need GitHub or Docker.
 
+### Release: live tour, audit, push, CI
+
+Seven steps requested on 2026-12-24 after Gate 7. Every PowerShell command starts with `. .\scripts\env_d_drive.ps1`.
+
+**Step 1, live tour.**
+
+```
+> Invoke-Item artifacts\dashboard_remastered.html                opened in the default browser
+stored tariffs                                                   shadow 2022-07-13 to 2022-07-18, published 2022-07-19,
+                                                                 5,928 prices per day, integrity ok, so no new job was run
+> python -m uvicorn ev_tariff.serving.api:create_app --factory --host 127.0.0.1 --port 8000
+  port 8000 was free; runs in the background; logs: D:\DEV_CACHE\tmp\remastered_api.log, remastered_api_err.log
+GET /health                                          200         edition remastered, answered after 2.5 s
+GET /ready                                           200         run 20261224T094344Z-6857b6b4, published day 2022-07-19
+GET /tariffs/summary?date=2022-07-18                 404         this day is stored in shadow mode only
+GET /tariffs/summary?date=2022-07-18&mode=shadow     200         247 zones, OPTIMAL, average price 0.961 CNY/kWh
+GET /tariffs/595?date=2022-07-18&mode=shadow         200         busiest dynamic-price zone, 24 prices, 0.271 to 1.201
+GET /metrics                                         200         8 jobs, 1 alert: fallback rate, from the forced fallback test
+Stop-Process for the listening process, tried on a second server on port 8001: both of its processes ended
+```
+
+**Step 2, audit before the push.**
+
+```
+git ls-files         83 files; data, models, artifacts, databases, archives, .env, .venv, nested clone: 0
+all commits to push  the same file types: 0; largest file 104 kB
+edition misnamed     0
+C:\ paths            2, both in this ledger, and one saved warning in the original notebook
+secrets              0 token formats and 0 credential assignments in tracked files, 0 in the lines added by the commits
+README, dashboard    two points tightened (D-043), rebuilt from the same run, checked at 1280, 760 and 375 pixels
+tests                73 + 52 + 16 + 48 + 99 = 288 passed, 0 skipped, 0 failed       all exit 0
+ruff check, ruff format (64 files), mypy (44 files)                                 clean, all exit 0
+```
+
 ## Decision log
 
 **D-001, 2026-12-24. One repository, history copied.** The real history was in
@@ -958,6 +992,12 @@ instead of +31.7%.
 **D-042, 2026-12-24. A limitation that had not been written down: drivers stay in their zone.** They can move to other hours,
 but not to a neighbouring zone or another operator. *Reason:* the Phase 2 regressions do not measure this, so
 any number would be invented. *Impact:* the real gain may be smaller where prices rise faster than next door. The README says so.
+
+**D-043, 2026-12-24. The gain is never shown alone.** The first four headline numbers of the dashboard and the README are now
+the gain, what customers pay, the gain if the usual bill may not rise, and the result at the strongest reaction tested
+(-1.5, with -1.0 beside it). A test fixes their order. *Reason:* read alone, +30% promises more than the evidence holds.
+Figures from other studies are now labelled as second-hand and not verified. Only abstracts were read, the one for Shenzhen
+only as quoted in search results. This applies to D-019 and D-041 as well. *Impact:* order and wording. No result changed.
 
 ## Ready to delete, awaiting user confirmation
 

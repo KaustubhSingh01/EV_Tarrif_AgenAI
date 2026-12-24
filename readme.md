@@ -10,9 +10,10 @@ fairness rules, and a separate simulator judges them on days that neither has se
 | Test days 2022-07-13 to 2022-07-18 | Result | Detail |
 | --- | ---: | --- |
 | Operating value against the historical tariff | **+30%** | +25% to +35% in 200 simulated worlds |
-| Against a flat tariff with the same daily average | **+14%** | +11% to +16% in the same worlds |
 | What customers pay per kWh | **+11.3%** | 0.83 to 0.92 CNY |
 | Operating value if the usual bill may not rise | **+1.8%** | margin -1.4% |
+| Operating value if drivers react more strongly | **-14.9%** | at an elasticity of -1.5, +13.8% at -1.0 |
+| Operating value against a flat tariff with the same daily average | **+14%** | +11% to +16% in 200 simulated worlds |
 | Energy above the assumed grid limit | **-53%** | 137 to 65 MWh |
 | Forecast error (WAPE) | **15.6%** | 16.5% for the best simple method |
 
@@ -23,8 +24,8 @@ limit.
 
 **These gains are simulated.** The demand is real. Costs, grid limits and the way drivers react are assumptions,
 because the data contain none of them. Most of the gain comes from dearer nights, the busiest hours, so customers
-pay more on average. If their usual bill may not rise, little of the gain is left. See
-[Limitations](#limitations).
+pay more on average. If their usual bill may not rise, little of the gain is left. If drivers react far more
+strongly than assumed, it turns into a loss. See [Limitations](#limitations).
 
 ## Quick start
 
@@ -332,10 +333,12 @@ its headline figures did not hold up, and that it no longer ran. Those figures a
 
 - **One month, six test days.** No other season, no holiday, and no slow adaptation to new prices.
 - **The reaction of drivers is assumed.** Prices follow the clock, and so do drivers. Too few prices change from day
-  to day to tell the two apart, so the strict comparison settles nothing. Published averages lie near or beyond
-  the strong end of the range used here: [-0.76 in Shenzhen](https://doi.org/10.1016/j.scs.2024.105836) and
-  [-0.95 in Beijing](https://doi.org/10.1086/739399), where business drivers react much more strongly than others. The
-  stress test shows what that means: the gain shrinks, and with very strong reactions it turns into a loss.
+  to day to tell the two apart, so the strict comparison settles nothing. The stress test shows what stronger
+  reactions mean: the gain shrinks, and with very strong ones it turns into a loss.
+- **Other studies are context, not evidence.** Two report average elasticities near or beyond the strong end of the
+  range used here: [-0.76 in Shenzhen](https://doi.org/10.1016/j.scs.2024.105836) and
+  [-0.95 in Beijing](https://doi.org/10.1086/739399). These are second-hand figures, not verified here. Only abstracts
+  were read, and the one for Shenzhen only as quoted in search results. No setting or result is based on them.
 - **Costs and grid limits are assumed.** The energy cost $c_t$ stands in for a wholesale price. No official tariff
   schedule for Shenzhen in 2022 was found.
 - **The anti-gouging cap protects less than it seems.** It caps the average of the posted prices, not what customers
@@ -368,8 +371,9 @@ its headline figures did not hold up, and that it no longer ran. Those figures a
 - Dataset: Qu, Kuang, Wang, Li and You, [A Physics-Informed and Attention-Based Graph Learning Approach for Regional
   Electric Vehicle Charging Demand Prediction](https://doi.org/10.1109/TITS.2024.3401850), IEEE Transactions on
   Intelligent Transportation Systems, 2024.
-- Price response in Shenzhen: Kuang, Zhang, Qu, You, Zhu and Li, [Unravelling the effect of electricity price on
-  electric vehicle charging behavior](https://doi.org/10.1016/j.scs.2024.105836), Sustainable Cities and Society, 2024.
-- Price response in Beijing: Zhao, Chen, Qiu and Deng, [Impact of Charging Price Subsidies on the Charging Behavior of
-  Heterogeneous Electric Vehicle Drivers](https://doi.org/10.1086/739399), Journal of the Association of Environmental
-  and Resource Economists, 2026.
+- Context only, price response in Shenzhen: Kuang, Zhang, Qu, You, Zhu and Li, [Unravelling the effect of electricity
+  price on electric vehicle charging behavior](https://doi.org/10.1016/j.scs.2024.105836), Sustainable Cities and
+  Society, 2024.
+- Context only, price response in Beijing: Zhao, Chen, Qiu and Deng, [Impact of Charging Price Subsidies on the
+  Charging Behavior of Heterogeneous Electric Vehicle Drivers](https://doi.org/10.1086/739399), Journal of the
+  Association of Environmental and Resource Economists, 2026.

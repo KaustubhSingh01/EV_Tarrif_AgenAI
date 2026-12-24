@@ -126,8 +126,30 @@ def best_simple_forecast(forecast: dict[str, Any]) -> str:
     return min(holdout["winner_against"], key=lambda name: float(holdout["scores"][name]["wape"]))
 
 
+def _stronger_reactions(results: Results) -> list[tuple[str, str, str]]:
+    """The gain at the strongest reaction tested, if that lies beyond the range in use."""
+    stress = results.benchmark["stress_own_elasticity"]
+    strongest_assumed = float(results.benchmark["assumed"]["demand_response"]["own"][0])
+    found = {
+        level: signed(gain(stress[level], STOCHASTIC))
+        for level in stress_levels(results)
+        if float(level) < strongest_assumed
+    }
+    if not found:
+        return []
+    (worst, value), *others = found.items()
+    note = "".join(f", {other} at {level}" for level, other in others)
+    return [
+        (
+            "Operating value if drivers react more strongly",
+            value,
+            f"at an elasticity of {worst}{note}",
+        )
+    ]
+
+
 def tiles(results: Results) -> list[tuple[str, str, str]]:
-    """Label, value and note of each headline number."""
+    """Label, value and note of each headline number. The gain is followed by what it costs."""
     report = results.benchmark
     before, after = report["policies"][HISTORICAL], report["policies"][STOCHASTIC]
     gains = report["random_worlds"]["policies"][STOCHASTIC]["gain_pct"]
@@ -148,11 +170,6 @@ def tiles(results: Results) -> list[tuple[str, str, str]]:
             f"{against_old[1]} in {worlds} simulated worlds",
         ),
         (
-            "Against a flat tariff with the same daily average",
-            against_flat[0],
-            f"{against_flat[1]} in the same worlds",
-        ),
-        (
             "What customers pay per kWh",
             signed(change(after["average_price_paid"], before["average_price_paid"])),
             f"{before['average_price_paid']:.2f} to {after['average_price_paid']:.2f} CNY",
@@ -161,6 +178,12 @@ def tiles(results: Results) -> list[tuple[str, str, str]]:
             "Operating value if the usual bill may not rise",
             signed(change(bill["operating_value_cny"], before["operating_value_cny"])),
             f"margin {signed(change(bill['margin_cny'], before['margin_cny']))}",
+        ),
+        *_stronger_reactions(results),
+        (
+            "Operating value against a flat tariff with the same daily average",
+            against_flat[0],
+            f"{against_flat[1]} in {worlds} simulated worlds",
         ),
         (
             "Energy above the assumed grid limit",

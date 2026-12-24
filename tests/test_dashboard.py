@@ -106,12 +106,15 @@ def test_headline_numbers_equal_the_saved_reports(finished: Config, page: Page) 
     paid = 100 * (after["average_price_paid"] / before["average_price_paid"] - 1)
     bill = benchmark["fairness"]["average and bill"]["operating_value_cny"]
     wape = forecast["holdout"]["scores"][forecast["winner"]]["wape"]
+    strong = benchmark["stress_own_elasticity"]["-1.0"]
+    strong_gain = strong[STOCHASTIC]["operating_value_cny"] / before["operating_value_cny"] - 1
     strict = read_json(folder / ELASTICITY_REPORT)["specifications"]["E1-strict"]
     for expected in (
         f"{against_old['mean']:+.0f}%",
         f"{against_old['low']:+.0f}% to {against_old['high']:+.0f}% in 10 simulated worlds",
         f"{paid:+.1f}%",
         f"{100 * (bill / before['operating_value_cny'] - 1):+.1f}%",
+        f"{100 * strong_gain:+.1f}% at an elasticity of -1.0",
         f"{before['overload_kwh'] / 1e3:.0f} to {after['overload_kwh'] / 1e3:.0f} MWh",
         f"{100 * wape:.1f}%",
         f"It gives {strict['coefficients']['log_price']['estimate']:.2f} with",
@@ -132,10 +135,34 @@ def test_every_headline_number_moves_with_the_reports(results: Results) -> None:
     for name in ("random_worlds", "fairness"):
         changed.benchmark[name] = scaled(changed.benchmark[name], 1.7)
     changed.benchmark["policies"][STOCHASTIC] = scaled(results.benchmark["policies"][STOCHASTIC], 3)
+    for row in changed.benchmark["stress_own_elasticity"].values():
+        row[STOCHASTIC] = scaled(row[STOCHASTIC], 3)
     forecast = scaled(results.forecast, 1.7)
     changed = Results(**vars(changed) | {"forecast": forecast})
     for (label, old, _), (_, new, _) in zip(tiles(results), tiles(changed), strict=True):
         assert old != new, label
+
+
+def test_the_gain_is_shown_with_what_it_costs(results: Results) -> None:
+    """The first four numbers belong together: the gain, its price, and when it disappears."""
+    benchmark = json.loads(json.dumps(results.benchmark))
+    stress = benchmark["stress_own_elasticity"]
+    stress["-1.0"][STOCHASTIC]["operating_value_cny"] = 110.0
+    stress["-1.0"][HISTORICAL]["operating_value_cny"] = 100.0
+    stress["-1.5"] = json.loads(json.dumps(stress["-1.0"]))
+    stress["-1.5"][STOCHASTIC]["operating_value_cny"] = 75.0
+    changed = Results(**vars(results) | {"benchmark": benchmark})
+    first = tiles(changed)[:4]
+    assert [label for label, _, _ in first] == [
+        "Operating value against the historical tariff",
+        "What customers pay per kWh",
+        "Operating value if the usual bill may not rise",
+        "Operating value if drivers react more strongly",
+    ]
+    assert first[3][1:] == ("-25.0%", "at an elasticity of -1.5, +10.0% at -1.0")
+
+    benchmark["assumed"]["demand_response"]["own"] = [-1.5, -0.2]  # nothing stronger was tested
+    assert first[3][0] not in {label for label, _, _ in tiles(changed)}
 
 
 def test_charts_hold_the_saved_numbers(results: Results, html: str) -> None:
