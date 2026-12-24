@@ -7,10 +7,10 @@ Status, evidence and decisions for the rebuild described in [PLAN.md](PLAN.md). 
 
 | | |
 |---|---|
-| **Current phase and step** | Phase 5 complete. Next: Phase 6, step 1 (Dockerfile and `.dockerignore`) |
-| **Last completed gate** | Gate 5, 2026-12-24 15:20, committed with this entry |
-| **Next exact action** | Write the Dockerfile, the CI workflow and `tests/test_repository.py`, then run everything without raw data |
-| **Active blockers** | None |
+| **Current phase and step** | Phase 6 complete. Next: Phase 7, step 1 (README from a saved run) |
+| **Last completed gate** | Gate 6, 2026-12-24 15:35, committed with this entry |
+| **Next exact action** | Add `reporting/readme_tables.py`, rewrite `readme.md`, run the pipeline once more, close the ledger |
+| **Active blockers** | Live image build only: `[BLOCKED: Confirm Docker disk image is on D:\]`. CI builds the image after the first push |
 | **Pending approvals** | Deletions (see the last section); Docker install, needed only for a live image build |
 
 Every new shell starts with:
@@ -28,8 +28,8 @@ Every new shell starts with:
 - [x] **Phase 2** Elasticity and identification audit (`d6344a2`)
 - [x] **Phase 3** Leak-free probabilistic forecasting (`f361bbf`)
 - [x] **Phase 4** Optimization and independent benchmark (`4eb6ffc`)
-- [x] **Phase 5** Artifacts, daily job, monitoring, API
-- [ ] **Phase 6** Packaging, CI, full regression
+- [x] **Phase 5** Artifacts, daily job, monitoring, API (`8e7ca91`)
+- [x] **Phase 6** Packaging, CI, full regression. Live image build: `[BLOCKED: Confirm Docker disk image is on D:\]`
 - [ ] **Phase 7** Documentation and handoff
 
 ## Drive space audit
@@ -46,6 +46,7 @@ Limit: stop if `C:` drops by more than 0.3 GB (0.322e9 bytes) from the start.
 | 2026-12-24, start of Phase 4 | 4,651,225,088 | not recorded | Crash dump deleted with approval. `C:` has 33.7 MB less than at the start |
 | 2026-12-24 14:57, Phase 4 | 4,620,095,488 | 134,000,746,496 | `C:` has 64.9 MB less than at the start |
 | 2026-12-24 15:20, Phase 5 | 4,603,547,648 | 133,951,983,616 | `C:` has 81.4 MB less than at the start |
+| 2026-12-24 15:35, Phase 6 | 4,602,380,288 | 133,847,121,920 | `C:` has 82.6 MB less than at the start. A clean clone and an image dry run are on `D:` |
 
 ## Environment and dependency audit
 
@@ -615,6 +616,54 @@ and the locked `httpx` works, so it was not added.
 
 **Gate 5: passed.**
 
+### Phase 6
+
+Fresh clone of `b352540`, new environment from `uv.lock`, no data, `EV_TARIFF_RAW_DIR` pointed at an empty folder:
+
+```
+> git clone --branch feat/remastered ... ; uv sync --locked --offline --no-install-package uv
+> ruff check src tests scripts                           All checks passed!                    exit 0
+> ruff format --check src tests scripts                  61 files already formatted            exit 0
+> mypy src                                               Success: no issues found in 42 source files   exit 0
+> pytest -q (13 files, five parallel parts)
+  93 + 52 + 16 + 47 + 66 = 274 passed, 2 skipped, 0 failed, all exit 0
+SKIPPED [1] tests\test_data_contracts.py:169: the raw Shenzhen files are not available
+SKIPPED [1] tests\test_forecasting.py:216: the raw Shenzhen files are not available
+```
+
+The same commands in this folder, with the raw data present:
+
+```
+  73 + 52 + 16 + 47 + 88 = 276 passed, 0 skipped, 0 failed, all exit 0; lint, format and types clean
+> uv lock --check                                        Resolved 60 packages                  exit 0
+```
+
+Container image, checked without Docker:
+
+```
+Dockerfile and .dockerignore: 4 tests (two stages on one base, not root, allow-list content, valid JSON commands)
+Dry run: only the files the Dockerfile copies, `uv sync --locked --no-dev`, the same start command
+  dev tools installed: none
+  without artifacts:  /health 200, /ready 503 "no intact model run, no published tariff", health check command 200
+  with artifacts:     /ready 200, /tariffs/102 200
+Every locked package resolves for x86_64 Linux (uv sync --dry-run --python-platform x86_64-manylinux_2_28)
+docker build:  [BLOCKED: Confirm Docker disk image is on D:\]  Docker is not installed. CI builds the image on GitHub
+```
+
+CI workflow: valid YAML, 4 tests (branches, every check, pinned actions with read-only rights, locked uv version). It has
+not run yet, because nothing was pushed.
+
+Branch against `origin/master`: 79 files, no data, model, database or archive. The one CSV is the synthetic zone list.
+
+```
+C:\ paths            1, in a saved warning inside the original notebook, unchanged and already public
+possible secrets     1, the same notebook: base64 image data, not in any code cell (false alarm)
+edition misnamed     0
+C: free 4,602,380,288    change since start -82,575,360 bytes    within the limit
+```
+
+**Gate 6: passed**, except for the live image build, which stays blocked as agreed.
+
 ## Decision log
 
 **D-001, 2026-12-24. One repository, history copied.** The real history was in
@@ -803,6 +852,13 @@ five colors two pairs could not be told apart (color difference 0.4 for color-bl
 **D-035, 2026-12-24. Prices are stored as solved, not rounded to a payable unit.** *Reason:* rounding would change
 tariffs after the holdout was scored. A real operator would add the price step to the optimizer's rules and
 score again. Listed under limitations.
+
+**D-036, 2026-12-24. CI does two things more than asked.** It also runs on Windows, where the project is developed, and it
+builds and starts the container on GitHub's Linux machine. *Reason:* the image cannot be built here, and this
+costs no space on `C:`. Nothing is uploaded to a registry.
+
+**D-037, 2026-12-24. WSL was not used for a Linux test.** An Ubuntu installation exists. Starting it would create a swap
+file and grow its virtual disk, by default on `C:`. The first Linux run is the one in CI.
 
 ## Ready to delete, awaiting user confirmation
 
