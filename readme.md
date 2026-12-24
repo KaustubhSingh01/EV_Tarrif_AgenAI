@@ -38,8 +38,8 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pytest     # runs on a small synthetic city, needs no data
 ```
 
-On Linux, leave out the first line and write `.venv/bin/` instead of `.\.venv\Scripts\`. Development and all
-results below ran on Windows.
+Without a `D:` drive, leave out the first line. On Linux, also write `.venv/bin/` instead of `.\.venv\Scripts\`.
+Development and all results below ran on Windows.
 
 For the real results, copy the CSV files from the `datasets` folder of
 [ST-EVCDP](https://github.com/IntelligentSystemsLab/ST-EVCDP) to `data/raw/UrbanEV/`. Then:
