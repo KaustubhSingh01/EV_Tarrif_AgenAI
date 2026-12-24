@@ -7,11 +7,11 @@ Status, evidence and decisions for the rebuild described in [PLAN.md](PLAN.md). 
 
 | | |
 |---|---|
-| **Current phase and step** | **COMPLETE — pushed, CI green on Linux and Windows, image tested on GitHub** |
-| **Last completed gate** | Gate 7, then release steps 1 to 6 on 2026-12-24 (see the end of the evidence) |
-| **Next exact action** | On approval: stop the API server, delete the approved items, open the pull request `master <- feat/remastered` |
+| **Current phase and step** | **COMPLETE — released to `master` with [pull request 1](https://github.com/KaustubhSingh01/EV_Tarrif_AgenAI/pull/1)** |
+| **Last completed gate** | Gate 7, then the release and the approved cleanup on 2026-12-24 (see the end of the evidence) |
+| **Next exact action** | None. New work starts from `master` |
 | **Active blockers** | None. The image is built and started on GitHub (`docker-smoke`). A local build still waits for Docker with its disk image on `D:` |
-| **Pending approvals** | Deletions (see the last section); pull request and merge into `master` |
+| **Pending approvals** | None |
 
 Every new shell starts with:
 
@@ -51,6 +51,7 @@ Limit: stop if `C:` drops by more than 0.3 GB (0.322e9 bytes) from the start.
 | 2026-12-24 16:03, Phase 7 | 4,616,339,456 | 133,642,780,672 | `C:` has 68.6 MB less than at the start, `D:` 1.14 GB less |
 | 2026-12-24 19:50, before the release | 4,535,844,864 | 133,650,071,552 | No project command ran in between |
 | 2026-12-24 20:13, release | 4,516,192,256 | 133,654,380,544 | `C:` has 168.8 MB less than at the start, `D:` 1.13 GB less |
+| 2026-12-24 21:29, after the cleanup | 4,514,803,712 | 135,431,278,592 | `C:` has 170.2 MB less than at the start, `D:` 0.65 GB more |
 
 ## Environment and dependency audit
 
@@ -830,6 +831,21 @@ The other files that changed on `C:` during the release belong to the browsers, 
 **Step 7, stop.** The deletion list at the end of this file was measured again. Nothing was deleted, no pull request was opened and
 `master` is still at `29dafab`. Two answers are needed: which items to delete, and whether to open or merge the pull request.
 
+**After the approval.** The user approved all eight deletions, the pull request and a merge commit (D-045).
+
+```
+> Stop-Process -Id 107592     command line checked first (uvicorn ev_tariff.serving.api); port 8000 closed
+deletion                      8 of 8 items, 38,361 files, 0 errors; D:\DEV_CACHE\tmp kept, empty
+C: free                         4,509,298,688 before      4,514,803,712 after          +5,505,024 bytes
+D: free                       133,696,004,096 before    135,431,278,592 after      +1,735,274,496 bytes
+must stay unchanged           data\raw, data\processed, artifacts, .git, .venv, uv cache: identical before and after
+git fsck, git status          exit 0, clean, 83 tracked files, none missing
+tests after the deletion      73 + 52 + 16 + 48 + 100 = 289 passed, 0 skipped; lint, format and types clean
+> gh pr create                exit 0      https://github.com/KaustubhSingh01/EV_Tarrif_AgenAI/pull/1
+```
+
+The pull request page shows the merge commit and its checks.
+
 ## Decision log
 
 **D-001, 2026-12-24. One repository, history copied.** The real history was in
@@ -1063,26 +1079,30 @@ the daily job must load inside the container. *Also:* the image now holds only `
 neural network script and the `D:` drive setup are never used there. *Impact:* the image has been built and run, on
 GitHub's machine. Docker is still not installed here, and nothing was written to `C:` for it.
 
-## Ready to delete, awaiting user confirmation
+**D-045, 2026-12-24. The release reaches `master` as a merge commit, and both branches stay.** *Reason:* user decision, so the
+commit of every phase stays visible. *Impact:* `master` moves from the original notebook (`29dafab`) to the remastered package.
+The original stays in the history and in `legacy/`.
 
-Nothing here has been deleted. Each item was checked again for the release. 1 MB is 1,000,000 bytes.
+## Deleted on 2026-12-24, after user approval
 
-| # | Item | Frees | Why it is safe |
+All eight items were deleted permanently. The sizes are the measured change in free space. 1 MB is 1,000,000 bytes.
+
+| # | Item | Freed | Why it was safe |
 |---|---|---|---|
-| 1 | `D:\PROJECTS\EV_Tarrif_AgenAIn` | 2.6 MB, 60 files | All 31 Git objects and all four working files are in this repo. The outer repo has no commit. Its state is also `master` on GitHub |
+| 1 | `D:\PROJECTS\EV_Tarrif_AgenAIn` | 2.7 MB, 60 files | All 31 Git objects and all four working files are in this repo. The outer repo had no commit. The last commit there, `29dafab`, is in the history of `master` |
 | 2 | `D:\PROJECTS\EV_Tarrif_AgenAI\EV_Tarrif_AgenAI` | 1.4 MB, 31 files | Stale clone, two commits behind, clean. All 25 Git objects are in this repo |
 | 3 | `D:\PROJECTS\EV_Tarrif_AgenAI\.ipynb_checkpoints` | 0.02 MB, 1 file | Identical to the notebook in commit `f61df49` |
-| 4 | `D:\PROJECTS\EV_Tarrif_AgenAI\models\stage2_rf_demand_model.pkl` | 1,419 MB, 1 file | Old random forest. Less accurate than "same time yesterday" and used by no code. The audit report records its inputs and scores |
-| 5 | `C:\Users\Lenovo\AppData\Local\Temp\pytest-of-LENOVO` | 5.3 MB, 18 files | Synthetic test data, written there by mistake (see Phase 7) |
-| 6 | Everything inside `D:\DEV_CACHE\tmp` | about 300 MB | Test clones, older runs for comparison, scratch scripts, downloaded pages, logs. Stop the API server first, it writes its logs there |
-| 7 | `D:\PROJECTS\EV_Tarrif_AgenAI\tmp` | 39 MB, 261 files | Synthetic test data, ignored by Git |
-| 8 | `C:\Users\Lenovo\AppData\Local\GitHub CLI\run-log-51604610136-1798122447.zip` and `run-log-51605174913-1798122652.zip` in the same folder | 0.12 MB, 2 files | Copies of CI logs that GitHub keeps. The older logs there are not from this project and stay |
+| 4 | `D:\PROJECTS\EV_Tarrif_AgenAI\models\stage2_rf_demand_model.pkl` | 1,418.8 MB, 1 file | Old random forest. Less accurate than "same time yesterday" and used by no code. The audit report records its inputs and scores |
+| 5 | `C:\Users\Lenovo\AppData\Local\Temp\pytest-of-LENOVO` | 5.4 MB, 18 files | Synthetic test data, written there by mistake (see Phase 7) |
+| 6 | Everything inside `D:\DEV_CACHE\tmp` | 272.5 MB, 37,987 files | Test clones, older runs for comparison, scratch scripts, downloaded pages, logs. The empty folder stays |
+| 7 | `D:\PROJECTS\EV_Tarrif_AgenAI\tmp` | 39.9 MB, 261 files | Synthetic test data, ignored by Git |
+| 8 | `C:\Users\Lenovo\AppData\Local\GitHub CLI\run-log-51604610136-1798122447.zip` and `run-log-51605174913-1798122652.zip` in the same folder | 0.13 MB, 2 files | Copies of CI logs that GitHub keeps. The older logs there are not from this project and stayed |
 
-Together about 1.76 GB on `D:` and 5.4 MB on `C:`. Item 6 lists 1.78 GB of files, but 13,046 of them share their storage with the
-package cache or this repo, and deleting one of two links frees nothing. Those files are not counted.
+Together 1,735.3 MB on `D:` and 5.5 MB on `C:`. About 13,000 files of item 6 shared their storage with the package cache or this repo's
+Git store. Deleting them freed nothing, and the files that stay were not changed, not even their write protection.
 
-**Keep:** `data\raw\` with all ten files (nine from ST-EVCDP and the untouched ACN file). It is not on this list.
-Keep `D:\DEV_CACHE\uv` as well. It shares its files with `.venv`, so deleting it would free only 23 MB.
+**Kept:** `data\raw\` with all ten files (nine from ST-EVCDP and the untouched ACN file). It was never on this list.
+`D:\DEV_CACHE\uv` also stays. It shares its files with `.venv`, so deleting it would free only 23 MB.
 
 `data\processed\` also holds six CSVs from the old notebook (14 MB). They are kept: the audit report
 refers to them, and they are not redundant copies of anything in git.
