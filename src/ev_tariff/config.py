@@ -202,6 +202,24 @@ class PricingConfig(StrictModel):
     simulation: SimulationConfig
 
 
+class AlertLimits(StrictModel):
+    """Ranges outside of which the daily job raises an alert."""
+
+    error_vs_baseline: Positive
+    error_vs_backtest: Positive
+    coverage: Band
+    input_psi: Positive
+    fallback_rate: Annotated[float, Field(ge=0, lt=1)]
+    solve_seconds_p95: Positive
+    overload_share: Share
+
+
+class OperationsConfig(StrictModel):
+    job_history: Annotated[int, Field(gt=0)]
+    recent_days: Annotated[int, Field(gt=0)]
+    alerts: AlertLimits
+
+
 class Config(StrictModel):
     edition: Literal["remastered"]
     seed: Annotated[int, Field(ge=0)]
@@ -210,6 +228,7 @@ class Config(StrictModel):
     elasticity: ElasticityConfig
     forecast: ForecastConfig
     pricing: PricingConfig
+    operations: OperationsConfig
 
     @model_validator(mode="after")
     def _check(self) -> Self:
@@ -224,8 +243,8 @@ class Config(StrictModel):
         return self
 
     def digest(self) -> str:
-        """Hash of every setting that can change a result. Paths are left out on purpose."""
-        payload = self.model_dump(mode="json", exclude={"paths"})
+        """Hash of every setting that can change a result. Paths and alert limits cannot."""
+        payload = self.model_dump(mode="json", exclude={"paths", "operations"})
         text = json.dumps(payload, sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(text.encode("utf-8")).hexdigest()
 

@@ -1,6 +1,5 @@
 import json
 from dataclasses import replace
-from datetime import timedelta
 
 import numpy as np
 import pytest
@@ -235,33 +234,9 @@ def test_oracle_checks_that_the_rules_are_feasible(window: Window, city_config: 
 
 
 @pytest.fixture(scope="module")
-def small(city_config: Config) -> Config:
-    """Three priced days and small sweeps, so that the benchmark takes seconds."""
-    first = city_config.forecast.holdout[0]
-    simulation = city_config.pricing.simulation.model_copy(
-        update={
-            "tuning_worlds": 5,
-            "worlds": 10,
-            "stress_own_elasticity": (-1.0, 0.0),
-            "risk_grid": (0.0, 0.25),
-            "smoothness_grid": (0.3,),
-            "peak_multipliers": (1.0, 3.0),
-            "grid_shares": (1.0,),
-        }
-    )
-    optimizer = city_config.pricing.optimizer.model_copy(update={"scenario_count": 20})
-    pricing = city_config.pricing.model_copy(
-        update={"simulation": simulation, "optimizer": optimizer}
-    )
-    forecast = city_config.forecast.model_copy(
-        update={"holdout": (first, first + timedelta(days=2))}
-    )
-    return city_config.model_copy(update={"pricing": pricing, "forecast": forecast})
-
-
-@pytest.fixture(scope="module")
-def benchmark(city: CityPanel, small: Config, response: DemandResponse) -> Benchmark:
-    return run_benchmark(city, naive_archive(city, small.forecast), response, small)
+def benchmark(city: CityPanel, small_config: Config, response: DemandResponse) -> Benchmark:
+    archive = naive_archive(city, small_config.forecast)
+    return run_benchmark(city, archive, response, small_config)
 
 
 def test_benchmark_covers_seven_policies_and_keeps_the_rules(benchmark: Benchmark) -> None:

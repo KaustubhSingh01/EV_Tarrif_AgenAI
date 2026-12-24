@@ -31,9 +31,10 @@ class Judge:
     response: DemandResponse
 
     def central_world(self, own: float | None = None) -> World:
-        middle = float(np.mean(self.response.own)) if own is None else own
-        cross = float(np.mean(self.response.adjacent_cross))
-        return World.uniform(self.window.actual, self.window.posted, middle, cross)
+        middle, cross = self.response.middle
+        return World.uniform(
+            self.window.actual, self.window.posted, middle if own is None else own, cross
+        )
 
     def random_worlds(self, count: int, noise: float, seed: int) -> list[World]:
         rng = np.random.default_rng(seed)

@@ -389,6 +389,11 @@ class DemandResponse:
         if not 0 <= self.adjacent_cross[0] <= self.adjacent_cross[1]:
             raise ValueError(f"Shifting between hours cannot be negative: {self.adjacent_cross}")
 
+    @property
+    def middle(self) -> tuple[float, float]:
+        """Centre of both bands: own-price elasticity and shifting to an adjacent hour."""
+        return float(np.mean(self.own)), float(np.mean(self.adjacent_cross))
+
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> Self:
         return cls(data["source"], tuple(data["own"]), tuple(data["adjacent_cross"]))

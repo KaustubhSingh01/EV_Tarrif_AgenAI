@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from ev_tariff.artifacts import read_json
+from ev_tariff.artifacts import FORECAST_REPORT, PREDICTIONS_FILE, read_json
 from ev_tariff.config import Config, load_config
 from ev_tariff.data.panel import CityPanel
 from ev_tariff.features.build import actual_demand, day_table
@@ -16,7 +16,6 @@ from ev_tariff.forecasting.metrics import interval_scores, pinball, point_scores
 from ev_tariff.forecasting.models import Forecaster
 from ev_tariff.forecasting.neural import NeuralResult, build_input, load_result
 from ev_tariff.forecasting.splits import Block, holdout_block, tuning_folds, unseen_zones
-from ev_tariff.pipeline import FORECAST_REPORT, PREDICTIONS_FILE
 
 PERIODS = {"load_peak": list(range(8)), "price_peak": [10, 11, 14, 15, 16, 17, 18]}
 NOT_RUN = NeuralResult("not run")

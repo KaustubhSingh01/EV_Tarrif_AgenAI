@@ -13,10 +13,9 @@ from ev_tariff.config import PricingConfig
 from ev_tariff.data.panel import CityPanel, FloatArray
 from ev_tariff.forecasting.splits import day_range
 from ev_tariff.optimization.guardrails import Decision
-from ev_tariff.optimization.limits import charger_limit, local_limit, whole_day
-from ev_tariff.optimization.policies import DayContext, usual_price_shape
+from ev_tariff.optimization.policies import DayContext, price_context
 from ev_tariff.optimization.robust import DayForecast, past_errors
-from ev_tariff.optimization.rules import HOURS_PER_DAY, Rules, Yesterday, build_rules
+from ev_tariff.optimization.rules import HOURS_PER_DAY, Rules, Yesterday
 
 Policy = Callable[[DayContext], Decision]
 
@@ -51,10 +50,13 @@ class ForecastArchive:
             ),
         )
 
+    def model_start(self, day: date) -> date:
+        """First day that the model used for `day` had to forecast."""
+        return self.days[self.blocks.index(self.blocks[self.days.index(day)])]
+
     def errors_before(self, day: date, trim: float) -> FloatArray:
-        """Errors of the models that were replaced before `day`, so all are out of sample."""
-        block = self.blocks[self.days.index(day)]
-        earlier = np.array([known < day for known in self.days]) & (np.array(self.blocks) != block)
+        """Errors made before `day`. With the first day of a model, all come from older models."""
+        earlier = np.array([known < day for known in self.days])
         if not earlier.any():
             raise ValueError(f"No out-of-sample forecasts exist before {day}")
         return past_errors(self.actual[earlier], self.forecast.days(earlier), trim)
@@ -87,27 +89,12 @@ def build_window(
     grid_share: float | None = None,
 ) -> Window:
     """Collect what was known on each day. The price rules are fixed on the first day."""
-    share = pricing.limits.grid_share_of_peak if grid_share is None else grid_share
-    takeover = panel.before(days[0])
-    rules = build_rules(takeover, pricing.rules)
-    shape = usual_price_shape(takeover)
     contexts = []
     for day in day_range(*days):
-        history = panel.before(day)
-        charger = charger_limit(history, pricing.limits.pile_power_quantile)
-        contexts.append(
-            DayContext(
-                day=day,
-                forecast=archive.forecast.days(archive.days.index(day)),
-                errors=archive.errors_before(day, pricing.optimizer.error_trim),
-                reference=history.posted[-HOURS_PER_DAY:],
-                limit=whole_day(local_limit(history, charger, share)),
-                charger_limit=charger,
-                rules=rules,
-                yesterday=Yesterday.of(history.posted),
-                usual_shape=shape,
-            )
-        )
+        known = price_context(panel, day, days[0], pricing, grid_share)
+        errors = archive.errors_before(archive.model_start(day), pricing.optimizer.error_trim)
+        forecast = archive.forecast.days(archive.days.index(day))
+        contexts.append(DayContext(**vars(known), forecast=forecast, errors=errors))
     truth = panel.between(*days)
     return Window(tuple(contexts), truth.energy, truth.posted)
 

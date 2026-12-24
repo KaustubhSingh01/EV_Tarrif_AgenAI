@@ -11,27 +11,40 @@ from ev_tariff.data.panel import CityPanel, FloatArray
 from ev_tariff.elasticity.estimate import DemandResponse
 from ev_tariff.optimization.formulation import Feeders, TariffProblem, Weights
 from ev_tariff.optimization.guardrails import Decision, publishable_tariff, with_solver
+from ev_tariff.optimization.limits import charger_limit, local_limit, whole_day
 from ev_tariff.optimization.response import affine_response
 from ev_tariff.optimization.robust import DayForecast, response_scenarios
-from ev_tariff.optimization.rules import HOURS_PER_DAY, Rules, Yesterday, fit_to_rules
+from ev_tariff.optimization.rules import (
+    HOURS_PER_DAY,
+    Rules,
+    Yesterday,
+    build_rules,
+    fit_to_rules,
+)
 
 RULE_BASED = "RULE_BASED"  # status of tariffs that need no solver
 Fairness = Literal["none", "average", "average and bill"]
 
 
 @dataclass(frozen=True)
-class DayContext:
-    """Everything known when the tariff for one day is published."""
+class PriceContext:
+    """What is known about prices and limits at 00:00, without any forecast."""
 
     day: date
-    forecast: DayForecast
-    errors: FloatArray  # standardized forecast errors of earlier days
     reference: FloatArray  # yesterday's posted prices, hour by hour
     limit: FloatArray  # kW, hours by zones
     charger_limit: FloatArray  # kW, one per zone
     rules: Rules
     yesterday: Yesterday  # where the policy's own last tariff ended
     usual_shape: FloatArray  # typical hourly price profile of the city
+
+
+@dataclass(frozen=True)
+class DayContext(PriceContext):
+    """Everything known when the tariff for one day is published."""
+
+    forecast: DayForecast
+    errors: FloatArray  # standardized forecast errors of earlier days
 
 
 @dataclass(frozen=True)
@@ -63,14 +76,39 @@ def usual_price_shape(history: CityPanel) -> FloatArray:
     return np.asarray(np.median(relative, axis=(0, 2)))
 
 
-def flat_tariff(context: DayContext) -> Decision:
+def price_context(
+    panel: CityPanel,
+    day: date,
+    takeover: date,
+    pricing: PricingConfig,
+    grid_share: float | None = None,
+) -> PriceContext:
+    """Collect what the days before `day` say. The price rules stay as they were at `takeover`.
+
+    The benchmark and the daily job both start here, so they cannot see different limits.
+    """
+    history, before = panel.before(day), panel.before(takeover)
+    share = pricing.limits.grid_share_of_peak if grid_share is None else grid_share
+    charger = charger_limit(history, pricing.limits.pile_power_quantile)
+    return PriceContext(
+        day=day,
+        reference=history.posted[-HOURS_PER_DAY:],
+        limit=whole_day(local_limit(history, charger, share)),
+        charger_limit=charger,
+        rules=build_rules(before, pricing.rules),
+        yesterday=Yesterday.of(history.posted),
+        usual_shape=usual_price_shape(before),
+    )
+
+
+def flat_tariff(context: PriceContext) -> Decision:
     """One price all day, at the zone's usual average, which is also the fairness cap."""
     wish = np.tile(context.rules.cap, (HOURS_PER_DAY, 1))
     price = fit_to_rules(wish, context.rules, context.yesterday)
     return Decision(price, RULE_BASED, False, None, 0.0)
 
 
-def time_of_use_tariff(context: DayContext, rules: Rules | None = None) -> Decision:
+def time_of_use_tariff(context: PriceContext, rules: Rules | None = None) -> Decision:
     """The city's typical daily price shape at the zone's usual average. Also the fallback."""
     wish = context.usual_shape[:, None] * context.rules.cap
     price = fit_to_rules(wish, rules or context.rules, context.yesterday)
@@ -99,9 +137,10 @@ def tariff_problem(
             seed + context.day.toordinal(),
         )
     else:
-        middle = (float(np.mean(response.own)), float(np.mean(response.adjacent_cross)))
         scenarios = [
-            affine_response(context.forecast.point, context.reference, *middle, context.rules.cap)
+            affine_response(
+                context.forecast.point, context.reference, *response.middle, context.rules.cap
+            )
         ]
     return TariffProblem(
         scenarios=scenarios,

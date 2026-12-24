@@ -481,6 +481,7 @@ def run_benchmark(
                 "policy": name,
                 "price": price.ravel(),
                 "demand_kwh": central.demand(price).ravel(),
+                "limit_kw": window.limit.ravel(),
             }
         )
         for name, price in prices.items()

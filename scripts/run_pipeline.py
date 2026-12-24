@@ -15,6 +15,8 @@ STAGES: dict[str, Callable[[Config], dict[str, Any]]] = {
     "elasticity": pipeline.run_elasticity,
     "forecast": pipeline.run_forecast,
     "optimize": pipeline.run_optimize,
+    "bundle": pipeline.run_bundle,
+    "dashboard": pipeline.run_dashboard,
 }
 
 

@@ -52,3 +52,15 @@ forecast:
     bagging_fraction: 0.8
     lambda_l2: 5.0
     zone_smoothing: 50.0           # shrinks the effect of single zones
+
+operations:                        # the daily job. Nothing here changes a tariff
+  job_history: 30                  # recent jobs that count for the fallback rate and solve time
+  recent_days: 7                   # days with known demand on which the deployed model is checked
+  alerts:
+    error_vs_baseline: 1.0         # WAPE divided by that of the best simple baseline
+    error_vs_backtest: 1.25        # WAPE divided by the WAPE of the backtest
+    coverage: [0.70, 0.90]         # of the 80% interval
+    input_psi: 0.25                # population stability index of the most shifted input
+    fallback_rate: 0.05
+    solve_seconds_p95: 30.0
+    overload_share: 0.10           # zone-hours expected above the local limit
