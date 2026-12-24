@@ -50,7 +50,7 @@ Limit: stop if `C:` drops by more than 0.3 GB (0.322e9 bytes) from the start.
 | 2026-12-24 15:25, Phase 6 | 4,602,380,288 | 133,847,121,920 | `C:` has 82.6 MB less than at the start. A clean clone and an image dry run are on `D:` |
 | 2026-12-24 16:03, Phase 7 | 4,616,339,456 | 133,642,780,672 | `C:` has 68.6 MB less than at the start, `D:` 1.14 GB less |
 | 2026-12-24 19:50, before the release | 4,535,844,864 | 133,650,071,552 | No project command ran in between |
-| 2026-12-24 20:09, release | 4,518,141,952 | 133,656,670,208 | `C:` has 166.8 MB less than at the start, `D:` 1.12 GB less |
+| 2026-12-24 20:13, release | 4,516,192,256 | 133,654,380,544 | `C:` has 168.8 MB less than at the start, `D:` 1.13 GB less |
 
 ## Environment and dependency audit
 
@@ -753,6 +753,7 @@ stored tariffs                                                   shadow 2022-07-
                                                                  5,928 prices per day, integrity ok, so no new job was run
 > python -m uvicorn ev_tariff.serving.api:create_app --factory --host 127.0.0.1 --port 8000
   port 8000 was free; runs in the background; logs: D:\DEV_CACHE\tmp\remastered_api.log, remastered_api_err.log
+  process 107592, started 19:50:32; stop it with: Stop-Process -Id 107592
 GET /health                                          200         edition remastered, answered after 2.5 s
 GET /ready                                           200         run 20261224T094344Z-6857b6b4, published day 2022-07-19
 GET /tariffs/summary?date=2022-07-18                 404         this day is stored in shadow mode only
@@ -804,12 +805,15 @@ run 51605174913 on 5236016
 **Step 6, handover.** The text for a pull request is in `artifacts/PR_DRAFT.md`, which Git ignores. No pull request was opened.
 
 ```
+pull request text    all 13 figures compared with artifacts/*.json by script, 0 differences
+run 51606742804 on 54bca72
+  Linux, Windows     success      docker-smoke     success
 README on GitHub     13 tables and 35 formulas rendered, 0 errors. The objective was cut off at the right edge, now two lines
 raw data             9 of 9 CSV files byte-identical to the published dataset, compared again with GitHub
 live API             http://127.0.0.1:8000/docs   /health   /ready   /metrics   /tariffs/summary
                      /tariffs/summary?date=2022-07-18&mode=shadow   /tariffs/595?date=2022-07-18&mode=shadow
-C: free 4,518,141,952    change since start -166,813,696 bytes    limit -322,000,000
-D: free 133,656,670,208    change since start -1,124,704,256 bytes
+C: free 4,516,192,256    change since start -168,763,392 bytes    limit -322,000,000
+D: free 133,654,380,544    change since start -1,126,993,920 bytes
 ```
 
 **Two more writes to `C:`, found by looking for changed files afterwards:**
@@ -822,6 +826,9 @@ D: free 133,656,670,208    change since start -1,124,704,256 bytes
   result depends on it.
 
 The other files that changed on `C:` during the release belong to the browsers, Windows and the assistant's session record.
+
+**Step 7, stop.** The deletion list at the end of this file was measured again. Nothing was deleted, no pull request was opened and
+`master` is still at `29dafab`. Two answers are needed: which items to delete, and whether to open or merge the pull request.
 
 ## Decision log
 
@@ -1067,12 +1074,12 @@ Nothing here has been deleted. Each item was checked again for the release. 1 MB
 | 3 | `D:\PROJECTS\EV_Tarrif_AgenAI\.ipynb_checkpoints` | 0.02 MB, 1 file | Identical to the notebook in commit `f61df49` |
 | 4 | `D:\PROJECTS\EV_Tarrif_AgenAI\models\stage2_rf_demand_model.pkl` | 1,419 MB, 1 file | Old random forest. Less accurate than "same time yesterday" and used by no code. The audit report records its inputs and scores |
 | 5 | `C:\Users\Lenovo\AppData\Local\Temp\pytest-of-LENOVO` | 5.3 MB, 18 files | Synthetic test data, written there by mistake (see Phase 7) |
-| 6 | Everything inside `D:\DEV_CACHE\tmp` | about 305 MB | Test clones, older runs for comparison, scratch scripts, downloaded pages, logs. Stop the API server first, it writes its logs there |
+| 6 | Everything inside `D:\DEV_CACHE\tmp` | about 300 MB | Test clones, older runs for comparison, scratch scripts, downloaded pages, logs. Stop the API server first, it writes its logs there |
 | 7 | `D:\PROJECTS\EV_Tarrif_AgenAI\tmp` | 39 MB, 261 files | Synthetic test data, ignored by Git |
 | 8 | `C:\Users\Lenovo\AppData\Local\GitHub CLI\run-log-51604610136-1798122447.zip` and `run-log-51605174913-1798122652.zip` in the same folder | 0.12 MB, 2 files | Copies of CI logs that GitHub keeps. The older logs there are not from this project and stay |
 
-Together 1.77 GB on `D:` and 5.4 MB on `C:`. Item 6 shows 1.79 GB in Explorer, but 13,046 of its files share their storage with the package
-cache or this repo, and deleting one of two links frees nothing. Those files are not counted.
+Together about 1.76 GB on `D:` and 5.4 MB on `C:`. Item 6 lists 1.78 GB of files, but 13,046 of them share their storage with the
+package cache or this repo, and deleting one of two links frees nothing. Those files are not counted.
 
 **Keep:** `data\raw\` with all ten files (nine from ST-EVCDP and the untouched ACN file). It is not on this list.
 Keep `D:\DEV_CACHE\uv` as well. It shares its files with `.venv`, so deleting it would free only 23 MB.
