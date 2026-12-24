@@ -1,4 +1,6 @@
+import os
 import shutil
+import tempfile
 from datetime import timedelta
 from pathlib import Path
 
@@ -19,6 +21,16 @@ from ev_tariff.pipeline import (
 )
 from ev_tariff.simulation.window import Window, build_window
 from tests.synthetic import naive_archive, write_synthetic_city
+
+ROOT = Path(__file__).parents[1]
+
+
+def pytest_configure() -> None:
+    """Keep test files on the project's drive, even in a shell without the D: settings."""
+    if Path(tempfile.gettempdir()).drive.casefold() != ROOT.drive.casefold():
+        folder = ROOT / "tmp"
+        folder.mkdir(exist_ok=True)
+        os.environ.setdefault("PYTEST_DEBUG_TEMPROOT", str(folder))
 
 
 def with_paths(config: Config, raw_dir: Path, work_dir: Path) -> Config:

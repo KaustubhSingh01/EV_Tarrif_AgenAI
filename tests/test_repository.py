@@ -88,6 +88,10 @@ def test_code_and_settings_name_no_drive(tracked: list[str]) -> None:
     assert found == []
 
 
+def test_temporary_files_stay_on_the_project_drive(tmp_path: Path) -> None:
+    assert tmp_path.drive.casefold() == ROOT.drive.casefold()
+
+
 def test_the_edition_has_one_name(tracked: list[str]) -> None:
     other = re.compile(r"\b" + "v" + r"2\b", re.IGNORECASE)
     texts = [name for name in tracked if not name.startswith("legacy/") and name != "uv.lock"]
