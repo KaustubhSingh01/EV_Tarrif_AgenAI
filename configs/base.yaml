@@ -1,0 +1,66 @@
+# EV Tariff Optimization - Remastered: main configuration.
+# Validated by src/ev_tariff/config.py. Unknown keys are rejected.
+# Relative paths start at the repository root.
+
+edition: remastered
+seed: 20220713
+
+paths:
+  raw_dir: data/raw/UrbanEV        # override with the EV_TARIFF_RAW_DIR environment variable
+  processed_dir: data/processed
+  artifacts_dir: artifacts
+  logs_dir: logs
+
+data:
+  dataset_name: ST-EVCDP
+  timezone: Asia/Shanghai
+  raw_interval_minutes: 5
+  first_day: 2022-06-19
+  last_day: 2022-07-18
+  expected_zones: 247
+  expected_piles: 18061
+  expected_edges: 1006
+  slow_charger_kw: 7.0
+  flatline_hours: 12
+
+elasticity:
+  estimation_end: 2022-07-12       # the locked holdout never informs the estimate
+  log_offsets: [1.0, 0.1]
+  bootstrap_replicates: 500
+  confidence: 0.95
+  min_residual_sd: 0.05
+  placebo_lead_hours: 24
+  # Used only when the measured elasticity fails the decision rule. These are assumptions.
+  prior_own: [-0.8, -0.2]
+  prior_adjacent_cross: [0.0, 0.25]
+
+forecast:
+  train_start: 2022-06-26          # the first 7 days only provide lag history
+  folds:                           # every choice is made on these
+    - [2022-07-04, 2022-07-06]
+    - [2022-07-07, 2022-07-09]
+    - [2022-07-10, 2022-07-12]
+  holdout: [2022-07-13, 2022-07-18]  # scored once, after everything is frozen
+  unseen_zone_share: 0.2
+  interval_coverage: 0.8           # between the 10% and 90% quantiles
+  booster:
+    rounds: 300
+    learning_rate: 0.03
+    num_leaves: 31
+    min_data_in_leaf: 100
+    feature_fraction: 0.6
+    bagging_fraction: 0.8
+    lambda_l2: 5.0
+    zone_smoothing: 50.0           # shrinks the effect of single zones
+
+operations:                        # the daily job. Nothing here changes a tariff
+  job_history: 30                  # recent jobs that count for the fallback rate and solve time
+  recent_days: 7                   # days with known demand on which the deployed model is checked
+  alerts:
+    error_vs_baseline: 1.0         # WAPE divided by that of the best simple baseline
+    error_vs_backtest: 1.25        # WAPE divided by the WAPE of the backtest
+    coverage: [0.70, 0.90]         # of the 80% interval
+    input_psi: 0.25                # population stability index of the most shifted input
+    fallback_rate: 0.05
+    solve_seconds_p95: 30.0
+    overload_share: 0.10           # zone-hours expected above the local limit

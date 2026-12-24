@@ -1,0 +1,9 @@
+# Leave everything out, then let in only what the Dockerfile copies.
+*
+!pyproject.toml
+!uv.lock
+!src/
+!configs/
+!scripts/run_daily_job.py
+**/__pycache__/
+**/*.pyc

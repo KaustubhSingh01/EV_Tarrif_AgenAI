@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EV Tariff Optimization: Remastered</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --page: #0b0b0b; --surface: #191919; --ink: #efefef; --muted: #9c9c9c;
+    --line: rgba(255, 255, 255, 0.10); --accent: #338ced;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--page); color: var(--ink);
+    font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  main { max-width: 1080px; margin: 0 auto; padding: 40px 20px 64px; }
+  h1 { font-size: 30px; line-height: 1.2; margin: 0 0 8px; }
+  h2 { font-size: 19px; margin: 0 0 4px; }
+  p { margin: 0 0 16px; color: var(--muted); max-width: 76ch; }
+  .tiles { display: grid; grid-template-columns: repeat(12, 1fr); gap: 12px; margin: 28px 0; }
+  .tile, .card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
+  .tile { padding: 16px 18px; display: flex; flex-direction: column; grid-column: span 4; }
+  .tile:nth-child(-n+4) { grid-column: span 3; }
+  .tile span, .tile small { color: var(--muted); font-size: 14px; }
+  .tile span { min-height: 3em; }
+  .tile strong { font-size: 30px; font-weight: 600; line-height: 1.3; }
+  .card { padding: 22px 22px 14px; margin-bottom: 20px; }
+  details { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 10px; }
+  summary { cursor: pointer; color: var(--muted); font-size: 14px; }
+  summary:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .plot { overflow-x: auto; }
+  .plot > div { min-width: 680px; }
+  .scroll { max-height: 340px; overflow: auto; margin-top: 10px; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; font-variant-numeric: tabular-nums; }
+  th, td { padding: 6px 10px; text-align: right; border-bottom: 1px solid var(--line); }
+  th:first-child, td:first-child { text-align: left; }
+  th { position: sticky; top: 0; background: var(--surface); color: var(--muted); font-weight: 500; }
+  .picker { color: var(--muted); font-size: 14px; }
+  select {
+    background: var(--page); color: var(--ink); border: 1px solid var(--line);
+    border-radius: 6px; padding: 6px 10px; font: inherit; margin-left: 6px;
+  }
+  dl { display: grid; grid-template-columns: minmax(120px, 180px) 1fr; gap: 8px 20px; margin: 0 0 12px; }
+  dt { color: var(--muted); }
+  dd { margin: 0; }
+  footer { color: var(--muted); font-size: 14px; }
+  @media (max-width: 900px) {
+    .tile:nth-child(n) { grid-column: span 6; }
+    .tile:nth-child(5) { grid-column: span 12; }
+  }
+  @media (max-width: 560px) {
+    .tile:nth-child(n) { grid-column: span 12; }
+    .tile span { min-height: 0; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>EV Tariff Optimization: Remastered</h1>
+    <p>Day-ahead prices for public charging in Shenzhen. $policies tariffs are compared for $zones
+    zones on $days, days that no model or setting had seen.</p>
+  </header>
+  <div class="tiles">$tiles</div>
+  $cards
+  <section class="card">
+    <h2>What is assumed</h2>
+    <p>The demand on these days is real. Costs, limits and the way drivers react are not in the data.
+    They are assumptions, and every gain above depends on them.</p>
+    <dl>$assumptions</dl>
+  </section>
+  <footer>Run $run_id, commit $commit, saved $created (UTC). Data: $dataset.</footer>
+</main>
+<script>$plotly</script>
+<script>
+  const figures = $figures;
+  const zones = $zone_data;
+  const columns = ["forecast", "low", "high", "actual", "optimized", "limit"];
+  for (const [id, figure] of Object.entries(figures)) {
+    Plotly.newPlot(id, figure.data, figure.layout, { responsive: true, displayModeBar: false });
+  }
+  document.getElementById("zone-picker").addEventListener("change", (event) => {
+    const zone = zones[event.target.value];
+    const order = ["low", "high", "forecast", "actual", "optimized", "limit"];
+    Plotly.restyle("zone", { y: order.map((name) => zone[name]) });
+    document.querySelectorAll("#zone-table tbody tr").forEach((row, hour) => {
+      columns.forEach((name, column) => {
+        row.cells[column + 1].textContent = Math.round(zone[name][hour]).toLocaleString("en-US");
+      });
+    });
+  });
+</script>
+</body>
+</html>
