@@ -43,19 +43,32 @@ jobs:
       - name: Tests on the synthetic city
         run: uv run --no-sync pytest
 
-  image:
-    name: Container image
+  docker-smoke:
+    name: docker-smoke
+    needs: checks
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Build
-        run: docker build --tag ev-tariff .
-      - name: The API answers, and not as root
+      - name: Build the image
+        run: docker build --tag ev-tariff-remastered:ci .
+      - name: Start it in the background, with no data mounted
+        id: start
+        run: docker run --detach --name api --publish 8000:8000 ev-tariff-remastered:ci
+      - name: It is healthy, and says that it has no tariff yet
         run: |
-          docker run --detach --name api --publish 8000:8000 ev-tariff
+          code() { curl --silent --output /dev/null --write-out '%{http_code}' "http://localhost:8000$1"; }
           timeout 60 sh -c 'until curl --fail --silent http://localhost:8000/health; do sleep 1; done'
+          test "$(code /health)" = 200
+          test "$(code /ready)" = 503
+      - name: It does not run as root, and the daily job loads
+        run: |
           test "$(docker exec api id -u)" -ne 0
-          docker exec api python -c "import clarabel, cvxpy, lightgbm"
+          docker exec api python scripts/run_daily_job.py --help
+      - name: Stop it
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        run: |
+          docker logs api
+          docker stop api

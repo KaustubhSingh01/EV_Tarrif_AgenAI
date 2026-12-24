@@ -4,6 +4,6 @@
 !uv.lock
 !src/
 !configs/
-!scripts/
+!scripts/run_daily_job.py
 **/__pycache__/
 **/*.pyc

@@ -40,7 +40,7 @@ python -m venv .venv
 ```
 
 Without a `D:` drive, leave out the first line. On Linux, also write `.venv/bin/` instead of `.\.venv\Scripts\`.
-Development and all results below ran on Windows.
+CI runs the tests on both systems. All results below were computed on Windows.
 
 For the real results, copy the CSV files from the `datasets` folder of
 [ST-EVCDP](https://github.com/IntelligentSystemsLab/ST-EVCDP) to `data/raw/UrbanEV/`. Then:
@@ -271,8 +271,8 @@ previous day has no data.
 | `GET /metrics` | Forecast error, interval coverage, input drift, fallback rate, solve time, expected overload |
 
 Alert limits are in `configs/base.yaml`. The [Dockerfile](Dockerfile) packs the API without data or models, which
-are mounted. The development machine has no Docker, so the image was not built there. CI is set up to build and
-start it on GitHub.
+are mounted. The development machine has no Docker, so CI builds the image on GitHub, starts it without data and
+checks that it answers. No image is published.
 
 ## Data
 
@@ -326,7 +326,7 @@ its headline figures did not hold up, and that it no longer ran. Those figures a
 | Training and test data were split in the middle of a time stamp | Whole days, for all zones at once | `test_forecasting.py` |
 | Unusual readings were clipped or dropped, which hid overloads | They are kept and flagged | `test_data_contracts.py` |
 | The monitoring file was a copy of the pricing output | Monitoring compares forecasts with what really happened | `test_daily_job.py` |
-| It stopped with an error on a clean run, and packages were missing or unpinned | A package with a lockfile. CI is set up to check it on Linux and Windows | [`ci.yml`](.github/workflows/ci.yml) |
+| It stopped with an error on a clean run, and packages were missing or unpinned | A package with a lockfile. CI checks it on Linux and Windows | [`ci.yml`](.github/workflows/ci.yml) |
 | Nothing kept data and models out of the repository | Ignore rules, and a test for them | `test_repository.py` |
 
 ## Limitations

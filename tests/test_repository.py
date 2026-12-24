@@ -27,7 +27,7 @@ GENERATED = {
     ".zip",
 }
 LARGEST_FILE = 2_000_000
-IMAGE_CONTENT = {"pyproject.toml", "uv.lock", "src", "configs", "scripts"}
+IMAGE_CONTENT = {"pyproject.toml", "uv.lock", "src", "configs", "scripts/run_daily_job.py"}
 
 
 @pytest.fixture(scope="module")
@@ -171,6 +171,25 @@ def test_ci_runs_every_check(workflow: dict[object, dict]) -> None:
         "pytest",
     ):
         assert command in commands
+
+
+def test_ci_starts_the_image_and_publishes_nothing(workflow: dict[object, dict]) -> None:
+    job = workflow["jobs"]["docker-smoke"]
+    assert job["needs"] == "checks" and job["runs-on"] == "ubuntu-latest"
+    steps = [step.get("run", "") for step in job["steps"]]
+    position = [
+        next(number for number, text in enumerate(steps) if command in text)
+        for command in (
+            "docker build",
+            "docker run --detach",
+            'code /health)" = 200',
+            "docker stop",
+        )
+    ]
+    assert position == sorted(position)
+    commands = "\n".join(steps)
+    for unwanted in ("--volume", "--mount", " -v ", "docker push", "docker login"):
+        assert unwanted not in commands
 
 
 def test_ci_pins_actions_and_can_only_read(workflow: dict[object, dict]) -> None:

@@ -1,7 +1,7 @@
 # The read-only tariff API. The same image can run the daily job.
 #
-#   docker build --tag ev-tariff .
-#   docker run --publish 8000:8000 --volume ./artifacts:/app/artifacts:ro ev-tariff
+#   docker build --tag ev-tariff-remastered .
+#   docker run --publish 8000:8000 --volume ./artifacts:/app/artifacts:ro ev-tariff-remastered
 #
 # Data, models and reports are never copied into the image. They are mounted.
 
@@ -25,7 +25,7 @@ WORKDIR /app
 COPY --from=build /app/.venv ./.venv
 COPY src ./src
 COPY configs ./configs
-COPY scripts ./scripts
+COPY scripts/run_daily_job.py ./scripts/
 RUN mkdir data artifacts logs && chown ev data artifacts logs
 ENV PATH=/app/.venv/bin:$PATH PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 USER ev
