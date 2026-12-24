@@ -28,6 +28,7 @@ from ev_tariff.reporting.results import (
     assumptions,
     compared_tariffs,
     gain,
+    history_and_rules,
     measured_responses,
     response_table,
     response_text,
@@ -255,9 +256,9 @@ def pareto_card(results: Results) -> Card:
         yaxis=_axis("Operating value, million CNY", rangemode="tozero"),
     )
     text = (
-        "Up is better for the operator, left is better for customers. Hollow points break the price"
-        " rules and are shown only for reference. Operating value is margin minus peak charges and"
-        " the cost of overloads."
+        "Up is better for the operator, left is better for customers. Operating value is margin"
+        " minus peak charges and the cost of overloads. Hollow points break a price rule."
+        f" {history_and_rules(results)}"
     )
     rows = [
         [

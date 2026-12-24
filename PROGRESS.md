@@ -861,6 +861,31 @@ costs no space on `C:`. Nothing is uploaded to a registry.
 **D-037, 2026-12-24. WSL was not used for a Linux test.** An Ubuntu installation exists. Starting it would create a swap
 file and grow its virtual disk, by default on `C:`. The first Linux run is the one in CI.
 
+**D-038, 2026-12-24. Dashboard and README share one module, `reporting/results.py`.** Both take their headlines, sentences
+and tables from it, so they cannot disagree. (1) The forecast headline now compares the model with the best simple
+method (16.5% error) instead of the 7-day mean (17.0%). *Reason:* the first is the harder and fairer comparison. (2) The
+gain is split into nights, other hours, and peaks and overloads. *Reason:* it shows that the margin grows only at
+night: +1,976 thousand CNY at night, -630 in the other hours, +244 from lower peaks and overloads.
+
+**D-039, 2026-12-24. The README's numbers are generated.** `run_pipeline.py --stages readme` fills four marked parts from the
+saved run. *Reason:* finding B9, figures typed in by hand. Tests refuse results in the hand-written text, except as the
+text of a link to another study. *Impact:* the stage runs only on request, because it changes a tracked file.
+
+**D-040, 2026-12-24. The dataset is ST-EVCDP, now proven.** All nine CSV files have the same Git hashes as those in the
+`datasets` folder of `IntelligentSystemsLab/ST-EVCDP` on GitHub, which is under the MIT License. *Impact:* closes the open
+question of the audit about the origin of the files.
+
+**D-041, 2026-12-24. The assumed range of reactions stays, although published ones are stronger.** Two studies report an
+average elasticity of -0.76 for Shenzhen (doi 10.1016/j.scs.2024.105836; seen only in search results that quote its
+abstract, the paper itself could not be opened) and -0.95 for Beijing (doi 10.1086/739399). The range used here is -0.8 to -0.2. *Decision:* leave it as it
+is. *Reason:* it was fixed in Phase 2. Changing it after the test days were scored would mean tuning on the result.
+*Impact:* the README names both studies. The stress test shows what stronger reactions do: +13.8% at -1.0 and -14.9% at -1.5,
+instead of +31.7%.
+
+**D-042, 2026-12-24. A limitation that had not been written down: drivers stay in their zone.** They can move to other hours,
+but not to a neighbouring zone or another operator. *Reason:* the Phase 2 regressions do not measure this, so
+any number would be invented. *Impact:* the real gain may be smaller where prices rise faster than next door. The README says so.
+
 ## Ready to delete, awaiting user confirmation
 
 Nothing here has been deleted or changed. Each item was checked before it was listed.

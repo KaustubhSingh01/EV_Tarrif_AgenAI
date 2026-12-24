@@ -93,6 +93,10 @@ class Tariff:
     breaks_rules: bool
     used: bool
 
+    @property
+    def label(self) -> str:
+        return self.name + ", breaks a price rule" * self.breaks_rules
+
 
 def signed(value: float, digits: int = 1) -> str:
     return f"{value:+.{digits}f}%"
@@ -104,7 +108,11 @@ def change(new: float, old: float) -> float:
 
 
 def clock(hours: Sequence[int]) -> str:
-    return f"{min(hours):02d}:00 to {max(hours) + 1:02d}:00"
+    """Hours of the day as clock times, one range for every unbroken block."""
+    starts = [hour for hour in hours if hour - 1 not in hours]
+    ends = [hour + 1 for hour in hours if hour + 1 not in hours]
+    pairs = zip(sorted(starts), sorted(ends), strict=True)
+    return " and ".join(f"{start:02d}:00 to {end:02d}:00" for start, end in pairs)
 
 
 def gain(row: dict[str, Any], policy: str) -> float:
@@ -174,8 +182,8 @@ def assumptions(results: Results) -> list[tuple[str, str]]:
     return [
         (
             "Energy cost",
-            f"{energy['valley']} CNY/kWh from {clock(costs['valley_hours'])}, {energy['peak']} in"
-            f" peak hours, {energy['shoulder']} otherwise",
+            f"{energy['valley']} CNY/kWh from {clock(costs['valley_hours'])}, {energy['peak']} from"
+            f" {clock(costs['peak_hours'])}, {energy['shoulder']} otherwise",
         ),
         ("Peak charge", f"{costs['peak_charge_per_kw_day']} CNY per kW and day, per zone"),
         ("Overload", f"{costs['overload_per_kwh']} CNY per kWh above the local limit"),
@@ -248,6 +256,20 @@ def compared_tariffs(results: Results) -> list[Tariff]:
         Tariff(SAME_BILL, fairness["average and bill"], False, False),
     ]
     return sorted(found, key=lambda tariff: float(tariff.scores["average_price_paid"]))
+
+
+def history_and_rules(results: Results) -> str:
+    """The real tariff is the yardstick, but nobody made it under the rules of this project."""
+    broken = [
+        text.split(",")[0].replace(": ", " in ").replace(" 1 zones", " 1 zone")
+        for text in results.benchmark["policies"][HISTORICAL]["rule_violations"]
+    ]
+    if not broken:
+        return "The historical tariff was not made under these rules, but it keeps them."
+    return (
+        "The historical tariff was not made under these rules. On at least one test day it breaks"
+        f" them: {', '.join(broken)}."
+    )
 
 
 def stress_levels(results: Results) -> list[str]:

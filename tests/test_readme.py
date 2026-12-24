@@ -16,7 +16,7 @@ from ev_tariff.artifacts import (
 from ev_tariff.config import Config, load_config
 from ev_tariff.pipeline import run_readme
 from ev_tariff.reporting.readme_tables import PARTS, with_generated_parts
-from ev_tariff.reporting.results import Results, gain_by_source
+from ev_tariff.reporting.results import NAME, WITHOUT_CAP, Results, clock, gain_by_source
 from ev_tariff.simulation.benchmark import FLAT, HISTORICAL, STOCHASTIC
 
 ROOT = Path(__file__).parents[1]
@@ -87,6 +87,9 @@ def test_numbers_equal_the_saved_reports(finished: Config, written: str) -> None
         f"{after['zone_peaks_kw'] / 1000:.1f}",
         f"{after['overload_kwh'] / 1000:.0f}",
     ]
+    marked = {name for name in table if name.endswith(", breaks a price rule")}
+    broken = {NAME[name] for name, row in policies.items() if row["rule_violations"]}
+    assert marked == {f"{name}, breaks a price rule" for name in broken | {WITHOUT_CAP}}
     no_cap = benchmark["fairness"]["none"]["operating_value_cny"]
     assert table["Optimizer without the average cap, breaks a price rule"][0] == (
         f"{no_cap / 1000:,.0f}"
@@ -121,6 +124,12 @@ def test_the_gain_is_split_without_a_remainder(results: Results) -> None:
         policies[STOCHASTIC]["operating_value_cny"] - policies[HISTORICAL]["operating_value_cny"]
     )
     assert sum(gain_by_source(results).values()) == pytest.approx(total, rel=1e-9)
+
+
+def test_hours_are_shown_in_unbroken_blocks() -> None:
+    assert clock(range(8)) == "00:00 to 08:00"
+    assert clock([10, 11, 14, 15, 16, 17, 18]) == "10:00 to 12:00 and 14:00 to 19:00"
+    assert clock([23]) == "23:00 to 24:00"
 
 
 def test_wrong_markers_are_refused(text: str, results: Results) -> None:

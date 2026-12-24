@@ -38,7 +38,8 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pytest     # runs on a small synthetic city, needs no data
 ```
 
-On Linux, leave out the first line and write `.venv/bin/` instead of `.\.venv\Scripts\`.
+On Linux, leave out the first line and write `.venv/bin/` instead of `.\.venv\Scripts\`. Development and all
+results below ran on Windows.
 
 For the real results, copy the CSV files from the `datasets` folder of
 [ST-EVCDP](https://github.com/IntelligentSystemsLab/ST-EVCDP) to `data/raw/UrbanEV/`. Then:
@@ -65,7 +66,7 @@ Sorted by what customers pay. This is the central case, in which every zone reac
 | Tariff | Operating value, thousand CNY | Against historical | Price paid, CNY/kWh | Zone peaks, MW | Above limit, MWh |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Optimizer, usual bill held constant | 5,104 | +1.8% | 0.829 | 200.2 | 79 |
-| Historical tariff | 5,013 | +0.0% | 0.830 | 209.5 | 137 |
+| Historical tariff, breaks a price rule | 5,013 | +0.0% | 0.830 | 209.5 | 137 |
 | Time of use | 5,340 | +6.5% | 0.851 | 205.6 | 127 |
 | Flat, same daily average | 5,764 | +15.0% | 0.876 | 202.2 | 97 |
 | **Risk-aware optimizer (used)** | 6,604 | +31.7% | 0.923 | 195.7 | 65 |
@@ -73,6 +74,8 @@ Sorted by what customers pay. This is the central case, in which every zone reac
 | Perfect foresight | 7,011 | +39.9% | 0.946 | 192.0 | 52 |
 | Optimizer without the average cap, breaks a price rule | 9,747 | +94.4% | 1.122 | 196.0 | 66 |
 | Flat at the highest price, breaks a price rule | 10,346 | +106.4% | 1.161 | 195.1 | 66 |
+
+The historical tariff was not made under these rules. On at least one test day it breaks them: bounds in 1 zone, average cap in 71 zones, day-over-day change in 71 zones.
 
 **Where the gain comes from.** 45% of the energy is sold from 00:00 to 08:00. There the price paid goes from 0.70 to 0.99 CNY/kWh and the margin changes by +1,976 thousand CNY. In the other hours the price goes from 0.94 to 0.87 and the margin changes by -630 thousand. Peak charges and overloads account for the remaining +244 thousand. This is possible because the rule caps the plain average of the 24 hourly prices: a dearer hour with many customers can be offset by a cheaper hour with few.
 
@@ -200,7 +203,7 @@ worst $1-\alpha$ of the scenarios, is written in the exact form of Rockafellar a
 \mathrm{CVaR}_\alpha(o_z) = \min_{\tau}\;\tau + \frac{1}{(1-\alpha)M}\sum_{m}\max\big(o^m_z-\tau,\;0\big)
 ```
 
-Every tariff must keep four rules:
+Every published tariff must keep four rules:
 
 ```math
 \begin{aligned}
@@ -225,7 +228,7 @@ and no CVaR term, the same code gives the single-forecast optimizer in the table
 
 | Symbol | Meaning | Value | Origin |
 | --- | --- | --- | --- |
-| $c_t$ | Energy cost | 0.25 CNY/kWh from 00:00 to 08:00, 0.75 in peak hours, 0.5 otherwise | assumed |
+| $c_t$ | Energy cost | 0.25 CNY/kWh from 00:00 to 08:00, 0.75 from 10:00 to 12:00 and 14:00 to 19:00, 0.5 otherwise | assumed |
 | $\lambda_{peak}$ | Peak charge | 1.2 CNY per kW and day, per zone | assumed |
 | $\lambda_{over}$ | Price of overload | 2.0 CNY per kWh above the local limit | assumed |
 | $C_z$ | Local limit | 0.9 x the highest load the zone has carried before | assumed |
@@ -267,7 +270,8 @@ previous day has no data.
 | `GET /metrics` | Forecast error, interval coverage, input drift, fallback rate, solve time, expected overload |
 
 Alert limits are in `configs/base.yaml`. The [Dockerfile](Dockerfile) packs the API without data or models, which
-are mounted. The image was never built on the development machine, which has no Docker. CI builds and starts it.
+are mounted. The development machine has no Docker, so the image was not built there. CI is set up to build and
+start it on GitHub.
 
 ## Data
 
@@ -321,15 +325,15 @@ its headline figures did not hold up, and that it no longer ran. Those figures a
 | Training and test data were split in the middle of a time stamp | Whole days, for all zones at once | `test_forecasting.py` |
 | Unusual readings were clipped or dropped, which hid overloads | They are kept and flagged | `test_data_contracts.py` |
 | The monitoring file was a copy of the pricing output | Monitoring compares forecasts with what really happened | `test_daily_job.py` |
-| It stopped with an error on a clean run, and packages were missing or unpinned | A package with a lockfile, checked in CI on Linux and Windows | [`ci.yml`](.github/workflows/ci.yml) |
+| It stopped with an error on a clean run, and packages were missing or unpinned | A package with a lockfile. CI is set up to check it on Linux and Windows | [`ci.yml`](.github/workflows/ci.yml) |
 | Nothing kept data and models out of the repository | Ignore rules, and a test for them | `test_repository.py` |
 
 ## Limitations
 
 - **One month, six test days.** No other season, no holiday, and no slow adaptation to new prices.
 - **The reaction of drivers is assumed.** Prices follow the clock, and so do drivers. Too few prices change from day
-  to day to tell the two apart, so the strict comparison settles nothing. Published averages lie at or beyond the
-  strong end of the range used here: [-0.76 in Shenzhen](https://doi.org/10.1016/j.scs.2024.105836) and
+  to day to tell the two apart, so the strict comparison settles nothing. Published averages lie near or beyond
+  the strong end of the range used here: [-0.76 in Shenzhen](https://doi.org/10.1016/j.scs.2024.105836) and
   [-0.95 in Beijing](https://doi.org/10.1086/739399), where business drivers react much more strongly than others. The
   stress test shows what that means: the gain shrinks, and with very strong reactions it turns into a loss.
 - **Costs and grid limits are assumed.** The energy cost $c_t$ stands in for a wholesale price. No official tariff

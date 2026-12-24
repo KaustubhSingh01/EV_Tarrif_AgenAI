@@ -15,6 +15,7 @@ from ev_tariff.reporting.results import (
     change,
     compared_tariffs,
     gain,
+    history_and_rules,
     response_table,
     response_text,
     signed,
@@ -57,10 +58,9 @@ def _tariffs(results: Results) -> list[str]:
     rows = []
     for one in compared_tariffs(results):
         scores = one.scores
-        broken = one.breaks_rules and one.name != NAME[HISTORICAL]
         rows.append(
             [
-                f"**{one.name}**" if one.used else one.name + ", breaks a price rule" * broken,
+                f"**{one.label}**" if one.used else one.label,
                 f"{scores['operating_value_cny'] / 1e3:,.0f}",
                 signed(change(scores["operating_value_cny"], before["operating_value_cny"])),
                 f"{scores['average_price_paid']:.3f}",
@@ -82,6 +82,7 @@ def _tariffs(results: Results) -> list[str]:
         " middle of the assumed range. The headline above averages"
         f" {results.benchmark['random_worlds']['worlds']} worlds with random reactions.",
         _table(head, rows, "lrrrrr"),
+        history_and_rules(results),
         f"**Where the gain comes from.** {where_the_gain_comes_from(results)}",
     ]
 
