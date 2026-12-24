@@ -33,6 +33,7 @@ $evTariffCacheDirs = [ordered]@{
     JOBLIB_TEMP_FOLDER    = 'joblib'
     TORCH_HOME            = 'torch'
     HF_HOME               = 'hf'
+    XDG_CACHE_HOME        = 'xdg'   # the GitHub CLI keeps downloaded CI logs here
 }
 
 foreach ($entry in $evTariffCacheDirs.GetEnumerator()) {

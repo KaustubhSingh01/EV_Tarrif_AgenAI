@@ -189,11 +189,13 @@ price, $g\ge 0$ is demand moving to hours nearby, and $o$ is the energy above th
 optimizer maximizes, with $\mathbb{E}$ as the average over all $M$ scenarios:
 
 ```math
-\mathbb{E}\Big[\sum_{z,t}(p_{zt}-c_t)\,d_{zt}\Big]
+\begin{aligned}
+&\mathbb{E}\Big[\sum_{z,t}(p_{zt}-c_t)\,d_{zt}\Big]
 -\lambda_{peak}\,\mathbb{E}\Big[\sum_z \max_t d_{zt}\Big]
--\lambda_{over}\,\mathbb{E}\Big[\sum_z o_z\Big]
--\lambda_{tail}\sum_z \mathrm{CVaR}_\alpha(o_z)
+-\lambda_{over}\,\mathbb{E}\Big[\sum_z o_z\Big] \\
+&\quad -\lambda_{tail}\sum_z \mathrm{CVaR}_\alpha(o_z)
 -\lambda_{ramp}\sum_{z,t} v_z\,(p_{zt}-p_{z,t-1})^2
+\end{aligned}
 ```
 
 These are the margin over the energy cost $c_t$, the daily peak of each zone, the expected overload, the overload

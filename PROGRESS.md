@@ -7,11 +7,11 @@ Status, evidence and decisions for the rebuild described in [PLAN.md](PLAN.md). 
 
 | | |
 |---|---|
-| **Current phase and step** | **COMPLETE — Ready for Review / Push** |
-| **Last completed gate** | Gate 7, 2026-12-24 16:03, committed with this entry |
-| **Next exact action** | None in the code. Review, then `git push -u origin feat/remastered` |
-| **Active blockers** | Live image build only: `[BLOCKED: Confirm Docker disk image is on D:\]`. CI builds the image after the first push |
-| **Pending approvals** | Push of `feat/remastered`; deletions (see the last section); Docker install, needed only for a live image build |
+| **Current phase and step** | **COMPLETE — pushed, CI green on Linux and Windows, image tested on GitHub** |
+| **Last completed gate** | Gate 7, then release steps 1 to 6 on 2026-12-24 (see the end of the evidence) |
+| **Next exact action** | On approval: stop the API server, delete the approved items, open the pull request `master <- feat/remastered` |
+| **Active blockers** | None. The image is built and started on GitHub (`docker-smoke`). A local build still waits for Docker with its disk image on `D:` |
+| **Pending approvals** | Deletions (see the last section); pull request and merge into `master` |
 
 Every new shell starts with:
 
@@ -29,8 +29,9 @@ Every new shell starts with:
 - [x] **Phase 3** Leak-free probabilistic forecasting (`f361bbf`)
 - [x] **Phase 4** Optimization and independent benchmark (`4eb6ffc`)
 - [x] **Phase 5** Artifacts, daily job, monitoring, API (`8e7ca91`)
-- [x] **Phase 6** Packaging, CI, full regression (`daea83a`). Live image build: `[BLOCKED: Confirm Docker disk image is on D:\]`
-- [x] **Phase 7** Documentation and handoff (`c024296`, closed with this entry)
+- [x] **Phase 6** Packaging, CI, full regression (`daea83a`). Live image build: done on GitHub. On this machine: `[BLOCKED: Confirm Docker disk image is on D:\]`
+- [x] **Phase 7** Documentation and handoff (`c024296`, closed with `cf497c0`)
+- [x] **Release** Live tour, audit, push, CI, `docker-smoke` (`0577ecc`, `5236016`, closed with this entry)
 
 ## Drive space audit
 
@@ -48,6 +49,8 @@ Limit: stop if `C:` drops by more than 0.3 GB (0.322e9 bytes) from the start.
 | 2026-12-24 15:20, Phase 5 | 4,603,547,648 | 133,951,983,616 | `C:` has 81.4 MB less than at the start |
 | 2026-12-24 15:25, Phase 6 | 4,602,380,288 | 133,847,121,920 | `C:` has 82.6 MB less than at the start. A clean clone and an image dry run are on `D:` |
 | 2026-12-24 16:03, Phase 7 | 4,616,339,456 | 133,642,780,672 | `C:` has 68.6 MB less than at the start, `D:` 1.14 GB less |
+| 2026-12-24 19:50, before the release | 4,535,844,864 | 133,650,071,552 | No project command ran in between |
+| 2026-12-24 20:09, release | 4,518,141,952 | 133,656,670,208 | `C:` has 166.8 MB less than at the start, `D:` 1.12 GB less |
 
 ## Environment and dependency audit
 
@@ -772,6 +775,54 @@ tests                73 + 52 + 16 + 48 + 99 = 288 passed, 0 skipped, 0 failed   
 ruff check, ruff format (64 files), mypy (44 files)                                 clean, all exit 0
 ```
 
+**Step 3, push.** Only the feature branch.
+
+```
+> git push -u origin feat/remastered                 exit 0      new branch at 0577ecc
+> git ls-remote --heads origin                       master still at 29dafab
+```
+
+**Step 4, first CI run.** `gh` 2.106.1 is installed and signed in. Run 51604610136 on `0577ecc`: green at the first attempt.
+
+```
+Linux (ubuntu-latest)       285 passed, 3 skipped, lint, format and types clean       success
+Windows (windows-latest)    285 passed, 3 skipped, lint, format and types clean       success
+Container image             built, /health 200, not root                              success
+skipped on both: the 3 tests that need the raw files or a saved run. One known warning (Starlette, httpx)
+```
+
+**Step 5, `docker-smoke`.** The workflow already built and started the image. That job now follows the request (D-044).
+
+```
+checked before the push     yaml.safe_load ok, bash -n on all 10 steps ok, 73 + 52 + 16 + 48 + 100 = 289 passed locally
+run 51605174913 on 5236016
+  Linux, Windows            286 passed, 3 skipped each, lint, format and types clean   success
+  docker-smoke              started after both; image built; no data mounted; /health 200; /ready 503;
+                            not root; run_daily_job.py --help works; stopped; nothing pushed to a registry   success
+```
+
+**Step 6, handover.** The text for a pull request is in `artifacts/PR_DRAFT.md`, which Git ignores. No pull request was opened.
+
+```
+README on GitHub     13 tables and 35 formulas rendered, 0 errors. The objective was cut off at the right edge, now two lines
+raw data             9 of 9 CSV files byte-identical to the published dataset, compared again with GitHub
+live API             http://127.0.0.1:8000/docs   /health   /ready   /metrics   /tariffs/summary
+                     /tariffs/summary?date=2022-07-18&mode=shadow   /tariffs/595?date=2022-07-18&mode=shadow
+C: free 4,518,141,952    change since start -166,813,696 bytes    limit -322,000,000
+D: free 133,656,670,208    change since start -1,124,704,256 bytes
+```
+
+**Two more writes to `C:`, found by looking for changed files afterwards:**
+
+- The GitHub CLI kept two downloaded CI logs, 0.12 MB, in its cache folder on `C:`. `scripts/env_d_drive.ps1` now sends that
+  cache to `D:` as well (`XDG_CACHE_HOME`), checked with another download. The two files are on the deletion list.
+- The syntax check of the CI steps called `bash` from Python. Windows then starts its own `bash.exe`, which is WSL, so the Ubuntu
+  installation that D-037 leaves alone ran for a moment. Its virtual disk on `C:` was last written at 20:00:50. WSL has
+  stopped and left no swap file. `C:` lost 11 MB between the measurements before and after, all causes together. No
+  result depends on it.
+
+The other files that changed on `C:` during the release belong to the browsers, Windows and the assistant's session record.
+
 ## Decision log
 
 **D-001, 2026-12-24. One repository, history copied.** The real history was in
@@ -999,26 +1050,32 @@ the gain, what customers pay, the gain if the usual bill may not rise, and the r
 Figures from other studies are now labelled as second-hand and not verified. Only abstracts were read, the one for Shenzhen
 only as quoted in search results. This applies to D-019 and D-041 as well. *Impact:* order and wording. No result changed.
 
+**D-044, 2026-12-24. `docker-smoke` replaces the CI job `image`.** It does the same work, waits for lint, types and tests, uses the
+tag `ev-tariff-remastered:ci` and stops the container at the end. Two checks are new: `/ready` must answer 503 without data, and
+the daily job must load inside the container. *Also:* the image now holds only `scripts/run_daily_job.py`. *Reason:* the pipeline, the
+neural network script and the `D:` drive setup are never used there. *Impact:* the image has been built and run, on
+GitHub's machine. Docker is still not installed here, and nothing was written to `C:` for it.
+
 ## Ready to delete, awaiting user confirmation
 
-Nothing here has been deleted or changed. Each item was checked before it was listed. 1 MB is 1,000,000 bytes.
+Nothing here has been deleted. Each item was checked again for the release. 1 MB is 1,000,000 bytes.
 
-| Item | Size | Why it is redundant |
-|---|---|---|
-| `D:\PROJECTS\EV_Tarrif_AgenAIn` | 2.59 MB, 60 files | Its history, readme, notebook and requirements are all in this repo now (hashes match) |
-| `D:\PROJECTS\EV_Tarrif_AgenAI\EV_Tarrif_AgenAI` | 1.36 MB, 31 files | Stale clone, two commits behind, clean, nothing unique |
-| `D:\PROJECTS\EV_Tarrif_AgenAI\.ipynb_checkpoints` | 0.02 MB, 1 file | Identical to the notebook in commit `f61df49` |
-| `D:\PROJECTS\EV_Tarrif_AgenAI\models\stage2_rf_demand_model.pkl` | 1,419 MB | Old random forest. Less accurate than "same time yesterday" and not used by the new code |
+| # | Item | Frees | Why it is safe |
+|---|---|---|---|
+| 1 | `D:\PROJECTS\EV_Tarrif_AgenAIn` | 2.6 MB, 60 files | All 31 Git objects and all four working files are in this repo. The outer repo has no commit. Its state is also `master` on GitHub |
+| 2 | `D:\PROJECTS\EV_Tarrif_AgenAI\EV_Tarrif_AgenAI` | 1.4 MB, 31 files | Stale clone, two commits behind, clean. All 25 Git objects are in this repo |
+| 3 | `D:\PROJECTS\EV_Tarrif_AgenAI\.ipynb_checkpoints` | 0.02 MB, 1 file | Identical to the notebook in commit `f61df49` |
+| 4 | `D:\PROJECTS\EV_Tarrif_AgenAI\models\stage2_rf_demand_model.pkl` | 1,419 MB, 1 file | Old random forest. Less accurate than "same time yesterday" and used by no code. The audit report records its inputs and scores |
+| 5 | `C:\Users\Lenovo\AppData\Local\Temp\pytest-of-LENOVO` | 5.3 MB, 18 files | Synthetic test data, written there by mistake (see Phase 7) |
+| 6 | Everything inside `D:\DEV_CACHE\tmp` | about 305 MB | Test clones, older runs for comparison, scratch scripts, downloaded pages, logs. Stop the API server first, it writes its logs there |
+| 7 | `D:\PROJECTS\EV_Tarrif_AgenAI\tmp` | 39 MB, 261 files | Synthetic test data, ignored by Git |
+| 8 | `C:\Users\Lenovo\AppData\Local\GitHub CLI\run-log-51604610136-1798122447.zip` and `run-log-51605174913-1798122652.zip` in the same folder | 0.12 MB, 2 files | Copies of CI logs that GitHub keeps. The older logs there are not from this project and stay |
 
-Temporary files from this rebuild. Nothing in the project needs them:
+Together 1.77 GB on `D:` and 5.4 MB on `C:`. Item 6 shows 1.79 GB in Explorer, but 13,046 of its files share their storage with the package
+cache or this repo, and deleting one of two links frees nothing. Those files are not counted.
 
-| Item | Frees | What it is |
-|---|---|---|
-| `C:\Users\Lenovo\AppData\Local\Temp\pytest-of-LENOVO` | 5.3 MB, 18 files | Synthetic test data, written there by mistake (see Phase 7) |
-| Everything inside `D:\DEV_CACHE\tmp` | 311 MB | Test clones, older runs for comparison, scratch scripts, downloaded pages |
-| `D:\PROJECTS\EV_Tarrif_AgenAI\tmp` | 39 MB | Synthetic test data, ignored by Git |
-
-Keep `D:\DEV_CACHE\uv`. It shares its files with `.venv`, so deleting it would free only 23 MB.
+**Keep:** `data\raw\` with all ten files (nine from ST-EVCDP and the untouched ACN file). It is not on this list.
+Keep `D:\DEV_CACHE\uv` as well. It shares its files with `.venv`, so deleting it would free only 23 MB.
 
 `data\processed\` also holds six CSVs from the old notebook (14 MB). They are kept: the audit report
 refers to them, and they are not redundant copies of anything in git.
