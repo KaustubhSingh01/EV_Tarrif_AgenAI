@@ -12,6 +12,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 RAW_DIR_ENV = "EV_TARIFF_RAW_DIR"
+PRICING_FILE = "pricing_scenarios.yaml"  # next to the main config
 
 Share = Annotated[float, Field(gt=0, lt=1)]
 Band = tuple[float, float]
@@ -113,6 +114,94 @@ class ForecastConfig(StrictModel):
         return self
 
 
+class RulesConfig(StrictModel):
+    """How price limits are read from past prices."""
+
+    own_price_quantiles: Band
+    dynamic_ratio_quantiles: Band
+    dynamic_ramp_quantile: Share
+    own_ramp_quantile: Share
+    cap_window_days: Annotated[int, Field(gt=0)]
+    max_day_shift: Share
+
+
+Hours = tuple[Annotated[int, Field(ge=0, le=23)], ...]
+Positive = Annotated[float, Field(gt=0)]
+NonNegative = Annotated[float, Field(ge=0)]
+
+
+class EnergyCost(StrictModel):
+    valley: Positive
+    shoulder: Positive
+    peak: Positive
+
+
+class CostsConfig(StrictModel):
+    valley_hours: Hours
+    peak_hours: Hours
+    energy_per_kwh: dict[str, EnergyCost]
+    peak_charge_per_kw_day: NonNegative
+    overload_per_kwh: NonNegative
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if set(self.valley_hours) & set(self.peak_hours):
+            raise ValueError("costs: an hour cannot be both valley and peak")
+        if "base" not in self.energy_per_kwh:
+            raise ValueError("costs.energy_per_kwh needs a 'base' scenario")
+        return self
+
+    def hourly(self, scenario: str) -> list[float]:
+        levels = self.energy_per_kwh[scenario]
+        return [
+            levels.valley
+            if hour in self.valley_hours
+            else levels.peak
+            if hour in self.peak_hours
+            else levels.shoulder
+            for hour in range(24)
+        ]
+
+
+class LimitsConfig(StrictModel):
+    grid_share_of_peak: Positive
+    pile_power_quantile: Share
+    feeders: Annotated[int, Field(gt=0)]
+
+
+class OptimizerConfig(StrictModel):
+    solver: Literal["CLARABEL", "OSQP"]
+    time_limit_seconds: Positive
+    scenario_count: Annotated[int, Field(ge=20, le=50)]
+    error_trim: Annotated[float, Field(ge=0, lt=0.1)]
+    cvar_level: Share
+    risk_weight: NonNegative
+    smoothness: NonNegative
+    fairness: Literal["average", "average and bill"]
+
+
+class SimulationConfig(StrictModel):
+    tuning_days: Days
+    tuning_worlds: Annotated[int, Field(gt=0)]
+    worlds: Annotated[int, Field(gt=0)]
+    noise: NonNegative
+    stress_own_elasticity: tuple[Annotated[float, Field(le=0)], ...]
+    risk_grid: tuple[NonNegative, ...]
+    smoothness_grid: tuple[NonNegative, ...]
+    peak_multipliers: tuple[NonNegative, ...]
+    grid_shares: tuple[Positive, ...]
+
+
+class PricingConfig(StrictModel):
+    """Contents of pricing_scenarios.yaml."""
+
+    costs: CostsConfig
+    limits: LimitsConfig
+    rules: RulesConfig
+    optimizer: OptimizerConfig
+    simulation: SimulationConfig
+
+
 class Config(StrictModel):
     edition: Literal["remastered"]
     seed: Annotated[int, Field(ge=0)]
@@ -120,6 +209,7 @@ class Config(StrictModel):
     data: DataConfig
     elasticity: ElasticityConfig
     forecast: ForecastConfig
+    pricing: PricingConfig
 
     @model_validator(mode="after")
     def _check(self) -> Self:
@@ -129,6 +219,8 @@ class Config(StrictModel):
             raise ValueError("forecast.train_start needs seven earlier days of lag history")
         if self.elasticity.estimation_end >= self.forecast.holdout[0]:
             raise ValueError("elasticity.estimation_end reaches into the holdout")
+        if self.pricing.simulation.tuning_days[1] >= self.forecast.holdout[0]:
+            raise ValueError("pricing.simulation.tuning_days reach into the holdout")
         return self
 
     def digest(self) -> str:
@@ -142,14 +234,19 @@ def repo_root() -> Path:
     return Path(__file__).resolve().parents[2]
 
 
+def _read_mapping(path: Path) -> dict[str, object]:
+    raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+    if not isinstance(raw, dict):
+        raise ValueError(f"{path} does not contain a mapping")
+    return raw
+
+
 def load_config(path: str | Path = "configs/base.yaml") -> Config:
-    """Read and validate a YAML config, and make its paths absolute."""
+    """Read and validate a config with its pricing file, and make its paths absolute."""
     root = repo_root()
     config_path = Path(path) if Path(path).is_absolute() else root / path
-    raw = yaml.safe_load(config_path.read_text(encoding="utf-8"))
-    if not isinstance(raw, dict):
-        raise ValueError(f"{config_path} does not contain a mapping")
-    config = Config.model_validate(raw)
+    pricing = _read_mapping(config_path.with_name(PRICING_FILE))
+    config = Config.model_validate(_read_mapping(config_path) | {"pricing": pricing})
     folders = {name: root / value for name, value in config.paths}
     if override := os.environ.get(RAW_DIR_ENV):
         folders["raw_dir"] = Path(override)

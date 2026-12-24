@@ -7,11 +7,11 @@ Status, evidence and decisions for the rebuild described in [PLAN.md](PLAN.md). 
 
 | | |
 |---|---|
-| **Current phase and step** | Stopped at the end of Phase 3: `C:` limit exceeded |
-| **Last completed gate** | Gate 3, forecast conditions, 2026-12-24 03:30, committed as `feat(remastered): add leak-free day-ahead forecast with calibrated intervals` (Gate 2: `d6344a2`) |
-| **Next exact action** | After a decision on the crash dump: re-measure `C:`, then start Phase 4, step 4.1, with `configs/pricing_scenarios.yaml` and `optimization/formulation.py` |
-| **Active blockers** | `C:` is 486 MB below the start, over the 0.3 GB limit (D-023) |
-| **Pending approvals** | **Deleting the 492 MB crash dump `python.exe.55484.dmp`**; other deletions (see the last section); Docker install, needed only for a live image build |
+| **Current phase and step** | Phase 4 complete. Next: Phase 5, step 1 (run bundles with checksums) |
+| **Last completed gate** | Gate 4, 2026-12-24 14:58, committed with this entry |
+| **Next exact action** | Build `artifacts.py` runs, `daily.py`, `serving/`, `monitoring/` and `reporting/` |
+| **Active blockers** | None |
+| **Pending approvals** | Deletions (see the last section); Docker install, needed only for a live image build |
 
 Every new shell starts with:
 
@@ -26,8 +26,8 @@ Every new shell starts with:
 - [x] **Phase 0** Environment discovery and consolidation (`fe46cfb`)
 - [x] **Phase 1** Environment, scaffold, data contracts (`53130a9`)
 - [x] **Phase 2** Elasticity and identification audit (`d6344a2`)
-- [!] **Phase 3** Leak-free probabilistic forecasting: forecast gate passed, stopped on the `C:` limit (D-023)
-- [ ] **Phase 4** Optimization and independent benchmark
+- [x] **Phase 3** Leak-free probabilistic forecasting (`f361bbf`)
+- [x] **Phase 4** Optimization and independent benchmark
 - [ ] **Phase 5** Artifacts, daily job, monitoring, API
 - [ ] **Phase 6** Packaging, CI, full regression
 - [ ] **Phase 7** Documentation and handoff
@@ -43,6 +43,8 @@ Limit: stop if `C:` drops by more than 0.3 GB (0.322e9 bytes) from the start.
 | 2026-12-24 03:06, Phase 1 | 4,694,466,560 | 134,019,883,008 | After installing 59 packages. `C:` has 9.5 MB more free than at the start |
 | 2026-12-24 03:13, Phase 2 | 4,690,685,952 | 134,044,012,544 | `C:` has 5.7 MB more free than at the start |
 | 2026-12-24 03:30, Phase 3 | 4,199,104,512 | 134,014,091,264 | **Over the limit:** `C:` has 486 MB less than at the start, all of it one crash dump (D-023) |
+| 2026-12-24, start of Phase 4 | 4,651,225,088 | not recorded | Crash dump deleted with approval. `C:` has 33.7 MB less than at the start |
+| 2026-12-24 14:57, Phase 4 | 4,620,095,488 | 134,000,746,496 | `C:` has 64.9 MB less than at the start |
 
 ## Environment and dependency audit
 
@@ -96,6 +98,11 @@ Filled in by later phases from saved artifacts. Audit figures below were recompu
 | Phase 3 | recency-weighted same-hour mean | Hourly demand, 13-18 July | WAPE 16.51%, RMSE 227.5 kWh |
 | Phase 3 | LightGBM, residual | Hourly demand, 13-18 July | WAPE 15.63%, RMSE 223.7 kWh |
 | Phase 3 | 80% interval, calibrated | Same | Covers 84.1% |
+| Phase 4 | flat_reference | Simulated holdout, 200 random worlds | Operating value vs historical +14.5% (+11.9% to +16.6%) |
+| Phase 4 | point_qp | Same | +31.5% (+25.0% to +36.9%) |
+| Phase 4 | stochastic_cvar_qp | Same | +30.4% (+25.5% to +34.8%); vs flat +13.8% (+11.2% to +16.5%) |
+| Phase 4 | stochastic_cvar_qp | Central case | Customers pay +11.3% per kWh; reaches 80% of the gain possible with perfect foresight |
+| Phase 4 | Same, usual bill held constant | Central case | Operating value +1.8%, energy over the assumed limit -42% |
 
 ## Gate evidence
 
@@ -403,6 +410,148 @@ The leakage test overwrites everything from the target day onward and requires i
 predictions. A second test overwrites everything newer than 24 hours before each hour. It caught one
 baseline, the zone mean, using later hours of the previous day. No model input was affected; it is fixed.
 
+### Phase 4
+
+Source: `artifacts/optimization_benchmark.json` and `optimization_pareto.csv`, 13-18 July, 247 zones. Demand on these
+days is real. Costs, grid limits and driver behaviour are assumed (D-024, D-025). Operating value = margin - peak
+charge - overload cost.
+
+**4.1 Seven policies, central case** (own-price elasticity -0.5, shifting 0.125)
+
+| Policy | Operating value, thousand CNY | vs historical | vs flat | Margin vs historical | Regret, thousand CNY | Average price paid | Rules broken |
+|---|---|---|---|---|---|---|---|
+| `historical_actual` | 5,013 | +0.0% | -13.0% | +0.0% | 1,998 | 0.8295 | 3 |
+| `flat_reference` | 5,764 | +15.0% | +0.0% | +9.1% | 1,247 | 0.8759 | none |
+| `flat_at_cap` | 10,346 | +106.4% | +79.5% | +74.8% | -3,335 | 1.1615 | 3 |
+| `tou_heuristic` | 5,340 | +6.5% | -7.4% | +4.1% | 1,671 | 0.8511 | none |
+| `point_qp` | 6,688 | +33.4% | +16.0% | +21.1% | 323 | 0.9288 | none |
+| **`stochastic_cvar_qp`** | 6,604 | +31.7% | +14.6% | +19.8% | 407 | 0.9230 | none |
+| `oracle_perfect_foresight` | 7,011 | +39.9% | +21.6% | +25.0% | 0 | 0.9458 | none |
+
+| Policy | Sum of zone peaks, MW | City peak, MW | Peak to average | Load factor | Zone-hours over limit | Energy over limit, MWh | Mean hourly price step | Largest step |
+|---|---|---|---|---|---|---|---|---|
+| `historical_actual` | 209.5 | 177.3 | 1.472 | 0.679 | 5.30% | 137.3 | 0.0152 | 0.690 |
+| `flat_reference` | 202.2 | 170.0 | 1.428 | 0.701 | 4.88% | 97.4 | 0.0001 | 0.450 |
+| `flat_at_cap` | 195.1 | 164.0 | 1.427 | 0.701 | 3.71% | 66.0 | 0.0016 | 0.900 |
+| `tou_heuristic` | 205.6 | 173.9 | 1.454 | 0.688 | 5.53% | 127.3 | 0.0323 | 0.346 |
+| `point_qp` | 195.4 | 165.5 | 1.397 | 0.716 | 3.86% | 67.0 | 0.0474 | 0.610 |
+| **`stochastic_cvar_qp`** | 195.7 | 165.7 | 1.397 | 0.716 | 3.79% | 64.9 | 0.0523 | 0.588 |
+| `oracle_perfect_foresight` | 192.0 | 163.6 | 1.382 | 0.724 | 3.35% | 51.9 | 0.0618 | 0.690 |
+
+`historical_actual` and `flat_at_cap` are controls and are not bound by the price rules. They break: `historical_actual` bounds, average cap, day-over-day change; `flat_at_cap` ramp, average cap, day-over-day change. The other five policies break none.
+
+**4.2 200 random worlds.** Elasticities are drawn per zone, demand is noisy, days are resampled. Gains with 95% intervals:
+
+| Policy | Operating value vs historical | vs flat | vs `point_qp` | Bad outcome (5% quantile), thousand CNY | Spread (sd) |
+|---|---|---|---|---|---|
+| `historical_actual` | - | -12.7% (-14.3% to -10.6%) | -23.9% (-26.9% to -20.0%) | 4,889 | 13 |
+| `flat_reference` | +14.5% (+11.9% to +16.6%) | - | -12.9% (-15.5% to -9.9%) | 5,537 | 45 |
+| `flat_at_cap` | +103.6% (+93.4% to +111.9%) | +77.8% (+72.3% to +82.8%) | +54.8% (+53.1% to +56.5%) | 9,616 | 224 |
+| `tou_heuristic` | +6.3% (+4.7% to +7.7%) | -7.2% (-8.0% to -6.2%) | -19.1% (-22.1% to -15.8%) | 5,166 | 27 |
+| `point_qp` | +31.5% (+25.0% to +36.9%) | +14.8% (+11.0% to +18.4%) | - | 6,216 | 138 |
+| **`stochastic_cvar_qp`** | +30.4% (+25.5% to +34.8%) | +13.8% (+11.2% to +16.5%) | -0.9% (-1.9% to +0.7%) | 6,241 | 91 |
+| `oracle_perfect_foresight` | +36.7% (+26.7% to +44.2%) | +19.4% (+12.8% to +24.5%) | +3.9% (+1.0% to +5.9%) | 6,315 | 224 |
+
+**4.3 Wrong about elasticity.** Tariffs stay as published, real drivers react differently. Operating value, thousand CNY:
+
+| Own-price elasticity | `historical_actual` | `flat_reference` | `flat_at_cap` | `tou_heuristic` | `point_qp` | `stochastic_cvar_qp` | `oracle_perfect_foresight` |
+|---|---|---|---|---|---|---|---|
+| -1.5 | 5,013 | 4,992 | 7,160 | 4,801 | 3,825 | 4,265 | 5,895 |
+| -1.0 | 5,013 | 5,402 | 8,509 | 5,106 | 5,592 | 5,704 | 6,161 |
+| -0.6 | 5,013 | 5,700 | 9,941 | 5,303 | 6,485 | 6,442 | 6,743 |
+| -0.4 | 5,013 | 5,805 | 10,692 | 5,360 | 6,849 | 6,724 | 7,269 |
+| -0.2 | 5,013 | 5,808 | 10,768 | 5,365 | 6,887 | 6,752 | 7,349 |
+| 0.0 | 5,013 | 5,800 | 10,826 | 5,359 | 6,902 | 6,756 | 7,417 |
+
+**4.4 Other cost and grid assumptions.** `stochastic_cvar_qp`, re-optimized for each case:
+
+| Case | Historical, thousand CNY | Optimized | vs historical | vs flat | Energy over limit, MWh |
+|---|---|---|---|---|---|
+| cost curve: base | 5,013 | 6,604 | +31.7% | +14.6% | 137 to 65 |
+| cost curve: flat | 4,106 | 5,912 | +44.0% | +19.0% | 137 to 64 |
+| cost curve: spiked | 5,462 | 6,953 | +27.3% | +12.9% | 137 to 65 |
+| grid limit, share of past peak: 0.9 | 5,013 | 6,604 | +31.7% | +14.6% | 137 to 65 |
+| grid limit, share of past peak: 0.8 | 4,155 | 6,149 | +48.0% | +20.3% | 567 to 301 |
+| grid limit, share of past peak: 1.0 | 5,237 | 6,689 | +27.7% | +13.1% | 25 to 19 |
+| grid limit, share of past peak: 1.1 | 5,264 | 6,705 | +27.4% | +12.9% | 12 to 9 |
+
+**4.5 What the fairness rule does**
+
+| Rule | Operating value vs historical | Margin vs historical | Average price paid vs historical | Energy over limit, MWh |
+|---|---|---|---|---|
+| no cap on the average price | +94.4% | +66.1% | +35.3% | 66.0 |
+| **daily average capped (used)** | +31.7% | +19.8% | +11.3% | 64.9 |
+| average capped and usual bill held constant | +1.8% | -1.4% | -0.1% | 79.5 |
+
+**4.6 Trade-off sweep** (peak-charge multiplier and CVaR weight)
+
+| Peak x | Risk weight | Operating value, thousand CNY | Margin | Zone peaks, MW | Energy over limit, MWh | Used |
+|---|---|---|---|---|---|---|
+| 0 | 0 | 6,586 | 8,130 | 196.5 | 64.9 |  |
+| 0 | 0.25 | 6,586 | 8,129 | 196.2 | 65.1 |  |
+| 0 | 1 | 6,560 | 8,106 | 196.1 | 66.9 |  |
+| 1 | 0 | 6,607 | 8,146 | 195.8 | 64.5 |  |
+| 1 | 0.25 | 6,604 | 8,142 | 195.7 | 64.9 | yes |
+| 1 | 1 | 6,580 | 8,120 | 195.6 | 66.3 |  |
+| 10 | 0 | 6,613 | 8,144 | 194.8 | 64.6 |  |
+| 10 | 0.25 | 6,614 | 8,146 | 194.8 | 64.6 |  |
+| 10 | 1 | 6,608 | 8,141 | 194.8 | 65.1 |  |
+
+**4.7 Solver, feeders and oracle**
+
+| Check | Result |
+|---|---|
+| Smallest curvature eigenvalue | 0.0102 (must not be negative) |
+| Solve time per day, `stochastic_cvar_qp`, 5,928 prices | p50 6.1 s, p95 6.6 s with 5 processes in parallel; 3.4 s alone |
+| Solve time per day, `point_qp` | p50 0.5 s, p95 0.6 s; 0.3 s alone |
+| OSQP on the same `stochastic_cvar_qp` day | OPTIMAL_INACCURATE after 22.9 s, bounds: 141 zones, by up to 0.00158 CNY/kWh; ramp: 3 zones, by up to 0.00014 CNY/kWh |
+| OSQP on the same `point_qp` day | OPTIMAL_INACCURATE after 3.4 s, bounds: 1 zones, by up to 0.00004 CNY/kWh |
+| Coupled feeders with unlimited capacity against no feeders | largest price gap 2.7e-05 CNY |
+| 16 coupled feeders | p95 12.2 s per day; feeder overload 134.2 to 129.2 MWh; operating value +0.3% |
+| Oracle from two starting tariffs | 7,011,254 and 7,011,254 CNY in 9 and 5 rounds |
+| Fallback tariffs used | 0 in 108 daily solves |
+
+**How to read this**
+
+- **Most of the gain comes from dearer nights.** 45% of the energy is sold between 00:00 and 08:00, when the historical
+  tariff is lowest. The cap limits the plain average of the 24 prices, so the optimizer raises the price where most
+  energy is sold (0.70 to 0.99 CNY/kWh at night) and lowers it by day (0.94 to 0.87). Customers pay 11.3% more
+  per kWh. A flat tariff with the same daily average already gains 15.0%.
+- **With the usual bill held constant, operating value rises only 1.8%** and margin changes by -1.4%. Energy over
+  the limit still falls by 42%. That is what better timing alone achieves here.
+- **The scenario QP does not beat the point QP on average:** -0.9%, interval -1.9% to +0.7%. It is the safer choice. Its
+  spread is 34% smaller, and it earns 2.0% more if the elasticity is really -1.0 and 11.5% more at -1.5.
+- **If drivers are far more price-sensitive than assumed (-1.5), the optimized tariff loses 15%** against the historical
+  one. The data could not rule this out (Gate 2).
+- The rules decide much of the tariff: the average cap binds on 100% of zone-days, and 48% of prices sit
+  on a bound. The peak charge and the CVaR weight move operating value by 0.8% across the whole sweep.
+
+**Gate 4: passed.**
+
+```
+> python scripts/run_pipeline.py --stages optimize --workers 5     exit 0, 239.4 s, 0 errors logged
+gate: follows_convex_programming_rules true, curvature_is_concave true, rules_hold_for_every_policy true,
+      no_fallback_needed true, oracle_is_an_upper_bound true, settings_match_tuning true, passed true
+First scoring with the frozen design (D-029): 226.1 s. Repeat of it: 236.4 s
+  policy_tariffs.parquet and optimization_pareto.csv identical in all three runs
+  every result identical; only solve times and the OSQP comparison differed (fixed, D-030)
+> pytest -q tests/test_guardrails_fallback.py tests/test_optimization_invariants.py
+59 passed in 4.47s                                       exit 0   (18 and 41)
+> pytest -q tests/test_simulator_monotonicity.py
+31 passed in 7.10s                                       exit 0
+> pytest -q (all other files)
+68 passed in 14.29s                                      exit 0   total 158 passed
+> ruff check src tests scripts                           All checks passed!
+> ruff format --check src tests scripts                  46 files already formatted
+> mypy src                                               Success: no issues found in 34 source files
+edition misnamed: 0     C: paths in code: 0
+C: free 4,620,095,488    change since start -64,860,160 bytes    within the limit
+```
+
+Guardrail check requested with the approval: the oracle is solved with the same `Rules` object as every other policy
+(bounds, ramp, average cap, day-over-day change), its result breaks none of them, and `p_min <= p_cap <= p_max` is
+asserted for every zone before any solve, the oracle's included.
+
 ## Decision log
 
 **D-001, 2026-12-24. One repository, history copied.** The real history was in
@@ -511,7 +660,66 @@ crashed on exit inside `pyarrow\arrow.dll` (event log: process 55484, 03:22:17) 
 memory dump to the user's `CrashDumps` folder on `C:`. Free space fell by 491,581,440 bytes, so the dump explains
 all of it. *Effect on results:* none. The check only printed versions. GPU training imports neither pandas
 nor pyarrow and ran without a crash. `btc` was not changed. *Prevention:* no pandas next to PyTorch in that
-environment. *Waiting for:* permission to delete the dump.
+environment. *Resolved:* the user approved deleting that one file. Its name and size were checked first,
+then it was deleted. `C:` went from 4,159,631,360 to 4,651,225,088 bytes free, 33.7 MB below the start. Nine other
+crash dumps in that folder are not from this project and were left alone.
+
+**D-024, 2026-12-24. Assumed economics for Phase 4,** all in `configs/pricing_scenarios.yaml`. Energy cost 0.25 /
+0.50 / 0.75 CNY/kWh in valley, shoulder and peak hours (the hours with the lowest and highest posted prices),
+a peak charge of 1.2 CNY per kW and day, and 2.0 CNY per kWh above the local limit. *Reason:* these levels leave
+the historical tariff a gross margin of 47% through 12 July and put only 0.5% of its energy below cost.
+*Alternatives:* 0.30 / 0.55 / 0.80 put 7.4% below cost. *Impact:* flat and spiked cost curves with the same average
+are swept. Tariffs are billed at the posted price: billing at the volume-weighted price instead changes revenue
+by 0.005%.
+
+**D-025, 2026-12-24. Price rules and limits as built.** (1) The ramp limit is per zone, because 17 zones already
+use larger steps than the city's 95th percentile. (2) Cap and bounds refer to the average posted price of the last
+7 days before takeover, which tracks the following days better than the full average (0.74% against 1.09%
+mean gap on the tuning days). (3) The local limit for a day is 0.9 x the highest hourly load before that day, so it
+follows zones that gain chargers, and it never uses later data. All policies get the same limits.
+
+**D-026, 2026-12-24. Slopes follow the chord, and negative demand is penalized instead of forbidden.** *Reason:* in
+zone 595, 8% of the city's energy, night prices are 0.29 CNY against a usual price of 0.74. A tangent at 0.29
+says demand is gone long before the price is back to normal. On 7-12 July this made the problem infeasible
+for two zones, and the fallback was used for the whole city. *Evidence on the tuning days, random worlds:* the
+chord raises operating value by 1.2% (point QP) and 1.5% (scenario QP). *Impact:* the QP has a solution
+whenever the price rules do. The bill-neutral variant uses the same kind of penalty.
+
+**D-027, 2026-12-24. Scenarios and risk.** 30 scenarios. Errors are scaled by the interval width and replayed on
+zones of similar size. This gave the best probabilistic score of four generators on 7-12 July (CRPS 0.138 of
+load, daily peak 0.080; replaying each zone's own errors by level gave 0.179 and 0.125). Errors are trimmed at
+0.5%, because one-off demand jumps from new chargers would otherwise produce five times the real overload.
+Overload is priced at its expected value plus a CVaR term. CVaR alone would price a rare overload about ten
+times too high. Feeder rows share the expected price response, which cut a coupled day from 76 s to 8 s.
+
+**D-028, 2026-12-24. How policies are judged.** Operating value = margin - peak charge - overload cost. The central case
+(-0.5 own, 0.125 cross) carries the main table and the regret. It favours the point QP, which assumes exactly
+those values, so gains are also given over 200 random worlds in which no policy knows the elasticities. The
+oracle solves a sequence of QPs with the simulator's exact slopes. From two different starts it reached the same
+value to the last CNY on the tuning days.
+
+**D-029, 2026-12-24 14:38. Optimizer design frozen before the holdout was scored.** Config digest
+`6857b6b469d64f7a`; SHA-256 of `optimization/*.py` plus `simulation/*.py`, sorted and concatenated:
+`cbb2e04bdd382a28`. Until this entry no tariff from this phase had been scored on 13-18 July. Smoothness 0.3 and
+risk weight 0.25 follow from the rule in PLAN section 9 on 7-12 July. *Seen on the tuning days, before the freeze:*
+(1) the scenario QP earns about 0.7% less than the point QP on average over random worlds, but its bad outcomes
+are better; (2) almost the whole gain over the historical tariff comes from customers paying about 11% more
+per kWh. With the average bill held constant the gain is 0.2% to 0.6%, although overload still falls by 13% to 20%.
+Both will be reported in the same way for the holdout, whatever they turn out to be.
+
+**D-030, 2026-12-24 14:57. Additions after the holdout was scored. None changes the design or a tariff.** (1) The
+oracle now asserts `p_min <= p_cap <= p_max` itself instead of relying on its valid starting tariff. (2) The OSQP
+comparison stops after 4,000 iterations, OSQP's default, instead of 10 seconds. With a time limit its partial
+answer depended on the speed of the machine. (3) The report gained hourly prices and loads, the share of limits
+in use, and an explicit check of the convex programming rules. *Evidence:* tariffs and trade-off table are
+identical to the first scoring. *Impact:* the code hash of D-029 is now `dc825318da9e45c4`; the config digest is
+unchanged.
+
+**D-031, 2026-12-24. What "fairness cap" means here, and what it does not.** The mandate caps the plain average of the
+24 prices. Every tariff obeys it, yet customers pay about 11% more per kWh, because prices rise in the hours in
+which most energy is sold. *Decision:* keep the rule as specified, report the bill effect next to every gain, and
+offer the stricter rule as a setting (`fairness: average and bill`). *Impact:* with the stricter rule almost all
+of the profit gain disappears. Which rule to run is a business decision, not a modelling one.
 
 ## Ready to delete, awaiting user confirmation
 

@@ -9,6 +9,12 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from ev_tariff.config import ForecastConfig
+from ev_tariff.data.panel import CityPanel
+from ev_tariff.forecasting.splits import holdout_block, tuning_folds
+from ev_tariff.optimization.robust import DayForecast
+from ev_tariff.simulation.window import ForecastArchive
+
 ZONES_CSV = Path(__file__).parent / "fixtures" / "synthetic_zones.csv"
 FIRST_DAY = "2022-06-19"
 N_DAYS = 30
@@ -127,3 +133,22 @@ def write_synthetic_city(raw_dir: Path, seed: int = 7) -> pd.DataFrame:
         }
     ).to_csv(raw_dir / "information.csv", index=False)
     return zones
+
+
+def naive_archive(city: CityPanel, config: ForecastConfig) -> ForecastArchive:
+    """Out-of-sample forecasts without any model: the average of the seven days before."""
+    blocks = [*tuning_folds(config), holdout_block(config)]
+    days = [day for block in blocks for day in block.score]
+    first = city.rows(days[0], days[0]).start
+    energy = city.energy.reshape(-1, 24, city.n_zones)
+    start = first // 24
+    point = np.stack(
+        [energy[day - 7 : day].mean(axis=0) for day in range(start, start + len(days))]
+    )
+    level = np.broadcast_to(point.mean(axis=1, keepdims=True), point.shape)
+    return ForecastArchive(
+        days=tuple(days),
+        blocks=tuple(block.name for block in blocks for _ in block.score),
+        actual=energy[start : start + len(days)],
+        forecast=DayForecast(point, 0.85 * point, 1.15 * point, np.asarray(level)),
+    )

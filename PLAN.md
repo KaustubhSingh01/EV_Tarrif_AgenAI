@@ -86,8 +86,8 @@ src/ev_tariff/
   features/      build.py
   elasticity/    estimate.py
   forecasting/   splits.py, models.py, conformal.py, metrics.py, backtest.py, neural.py
-  optimization/  formulation.py, robust.py, policies.py, guardrails.py
-  simulation/    evaluator.py
+  optimization/  response.py, rules.py, limits.py, formulation.py, robust.py, guardrails.py, policies.py
+  simulation/    evaluator.py, oracle.py, window.py, judge.py, benchmark.py
   monitoring/    drift.py
   reporting/     dashboard.py, readme_tables.py
   serving/       api.py
@@ -242,9 +242,11 @@ f   forecast demand            q   reference tariff: the price posted 24 hours e
 b   own response  < 0          g   shifting from hour k to hour t, symmetric and >= 0
 ```
 
-`b = e f / q` with own elasticity `e < 0`. Shifting is capped so that `sum g <= 0.9 |b|` in every hour:
-raising a price can move demand to nearby hours but can never create it. The response matrix `B` is then
-diagonally dominant, which makes revenue concave. The code still checks
+`b = e f / m` with own elasticity `e < 0`. `m` is the logarithmic mean of the reference price and the
+zone's usual price, so the line follows the chord between the two prices instead of the tangent at the
+reference (D-026). For the 139 zones with a constant price, `m = q`. Shifting is capped so that
+`sum g <= 0.9 |b|` in every hour: raising a price can move demand to nearby hours but can never create it.
+The response matrix `B` is then diagonally dominant, which makes revenue concave. The code still checks
 `min eigenvalue of -(B + B')/2 >= 0` before every solve.
 
 ### Objective, in CNY per day
@@ -252,8 +254,9 @@ diagonally dominant, which makes revenue concave. The code still checks
 ```
 maximize   sum (p - c) d(p)                 margin over wholesale cost
          - w_ramp    sum (p[t] - p[t-1])^2  smooth prices
-         - w_over    sum s                  energy above the local limit
-         - w_peak    sum over z of P[z]     daily peak load
+         - w_over    mean of sum s          expected energy above the local limit
+         - w_tail    CVaR of sum s          the same in the worst scenarios, per zone and day
+         - w_peak    mean of sum P[z]       daily peak load of each zone
 ```
 
 ### Constraints
@@ -261,10 +264,10 @@ maximize   sum (p - c) d(p)                 margin over wholesale cost
 | | Constraint | Rule |
 |---|---|---|
 | 1 | Price bounds per zone | The wider of the zone's own 1st-99th percentile and the 10th-90th percentile ratio seen in dynamic zones |
-| 2 | Hourly ramp, including from yesterday's last hour | 95th percentile of hourly steps in dynamic zones |
-| 3 | Fairness cap on the average of the 24 prices | The zone's average price before the optimizer took over. The optimizer may move prices between hours but not raise the average |
+| 2 | Hourly ramp, including from yesterday's last hour | The larger of the 95th percentile of hourly steps in dynamic zones and the zone's own 99th percentile |
+| 3 | Fairness cap on the average of the 24 prices | The zone's average price in the 7 days before the optimizer took over. The optimizer may move prices between hours but not raise the average |
 | 4 | Day-over-day change in average price | At most 25% of the zone's average price |
-| 5 | Local limit `0 <= d <= C + s`, `s >= 0` | The smaller of the physical limit (piles x 99th percentile kWh per pile-hour) and an assumed grid limit of 0.9 x the zone's training peak |
+| 5 | Local limit `d <= C + s`, `s >= 0` | The smaller of the physical limit (piles x 99th percentile kWh per pile-hour) and an assumed grid limit of 0.9 x the highest load the zone carried before that day. Demand below zero, an error of the straight line, is penalized at 10 CNY/kWh (D-026) |
 | 6 | Peak `P >= d` | Epigraph form |
 | 7 | Optional feeder cap over groups of zones | Off by default, benchmarked as an ablation |
 
@@ -276,9 +279,10 @@ Wholesale cost, the peak charge and the overload penalty are **assumptions** kep
 
 ### Uncertainty
 
-The flagship policy optimizes over 20 to 50 seeded scenarios. Demand scenarios reuse real 24-hour blocks
-of calibration residuals, so errors stay correlated across hours and zones. Elasticities are drawn from
-the Phase 2 interval or band. Overload risk enters as CVaR in exact Rockafellar-Uryasev form:
+The flagship policy optimizes over 30 seeded scenarios. Demand scenarios reuse real 24-hour blocks of
+out-of-sample forecast errors, so errors stay correlated across hours and zones. Errors are stored relative
+to the interval width, replayed on zones of similar size, and trimmed at 0.5% (D-027). Elasticities are
+drawn per zone from the Phase 2 band. Overload risk enters as CVaR in exact Rockafellar-Uryasev form:
 
 ```
 CVaR = tau + 1 / ((1 - a) M) sum over m of u[m]      u[m] >= overload[m] - tau,   u[m] >= 0
@@ -289,7 +293,8 @@ CVaR = tau + 1 / ((1 - a) M) sum over m of u[m]      u[m] >= overload[m] - tau, 
 A tariff is published only if the solver reports `OPTIMAL` or `OPTIMAL_INACCURATE` **and** a separate
 NumPy check confirms finite prices, bounds, ramp, fairness cap and day-over-day change. Anything else logs
 a structured alert and publishes the static fallback tariff with `fallback_triggered = true`. The fallback
-needs no solver and satisfies the same constraints.
+needs no solver and satisfies the same constraints. Building the problem is covered too, so a broken
+forecast also ends in the fallback.
 
 ## 9. Independent evaluation (Phase 4)
 
@@ -299,6 +304,9 @@ The simulator starts from demand that really happened and never sees the forecas
 - **Shifting:** a logit split between hours up to 2 apart. It moves energy and never creates it.
 - **Noise:** multiplicative, seeded, and shared by all policies so comparisons are paired.
 - **Anchor:** at the actual historical prices it returns actual demand exactly. A test enforces this.
+- **Two kinds of truth:** the central case uses the middle of the elasticity band for every zone and carries
+  the main table and the regret. 200 random worlds draw every zone's elasticities from the band and add 5%
+  noise; the intervals come from them and from resampling the days.
 
 Policies, all scored on the same days with the same cost and currency:
 
@@ -312,8 +320,10 @@ Policies, all scored on the same days with the same cost and currency:
 | `stochastic_cvar_qp` | Flagship |
 | `oracle_perfect_foresight` | Knows actual demand and the simulator's response. Same bounds, ramp and fairness cap as the compliant policies |
 
-The oracle is improved step by step from every compliant policy's tariff, so regret (oracle value minus
-policy value) cannot be negative.
+Policies are scored on operating value: margin minus the peak charge minus the overload cost. The oracle
+starts from the best compliant tariff of each zone and is improved step by step, so regret (oracle value
+minus policy value) cannot be negative. A second start from the flat tariff checks that it finds the same
+answer.
 
 Reported for each policy: margin and lift, regret, average price paid, peak load, peak-to-average ratio,
 load factor, overload in % of hours and in kWh, price volatility, solve time, solver status and
@@ -321,7 +331,8 @@ fallbacks. With only six holdout days, gains carry intervals. Ablations: feeder 
 fairness cap off, as specified, and combined with a stricter bill-neutral cap. Sweeps: elasticity, cost
 shape, grid limit, and the profit-peak trade-off.
 
-Optimizer weights are chosen on 7-12 July only.
+Optimizer weights are chosen on 7-12 July only: the largest smoothness and risk weights that cost at most
+0.5% of operating value.
 
 ## 10. Operations (Phase 5)
 

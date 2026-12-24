@@ -1,0 +1,50 @@
+# EV Tariff Optimization - Remastered: costs, price rules, optimizer and simulator.
+#
+# The dataset has prices and demand but no costs, no grid limits and no driver behaviour.
+# Everything marked ASSUMED is a choice made for this project, not a measurement.
+
+costs:                             # ASSUMED, in CNY
+  valley_hours: [0, 1, 2, 3, 4, 5, 6, 7]     # hours with the lowest posted prices in the data
+  peak_hours: [10, 11, 14, 15, 16, 17, 18]   # hours with the highest posted prices in the data
+  energy_per_kwh:                  # all three average 0.49 over the day
+    base: {valley: 0.25, shoulder: 0.50, peak: 0.75}
+    flat: {valley: 0.49, shoulder: 0.49, peak: 0.49}
+    spiked: {valley: 0.15, shoulder: 0.45, peak: 0.93}
+  peak_charge_per_kw_day: 1.2      # about 36 CNY per kW and month
+  overload_per_kwh: 2.0            # energy above the local limit
+
+limits:
+  grid_share_of_peak: 0.9          # ASSUMED: limit = 0.9 x the highest load the zone has carried
+  pile_power_quantile: 0.99        # physical limit: piles x this quantile of kWh per pile-hour
+  feeders: 16                      # ASSUMED: groups of neighbouring zones, only for the ablation
+
+rules:                             # read from past posted prices
+  own_price_quantiles: [0.01, 0.99]
+  dynamic_ratio_quantiles: [0.1, 0.9]
+  dynamic_ramp_quantile: 0.95
+  own_ramp_quantile: 0.99
+  cap_window_days: 7               # the fairness cap is the zone's average price over this window
+  max_day_shift: 0.25              # largest day-over-day change of the average price
+
+optimizer:
+  solver: CLARABEL
+  time_limit_seconds: 60
+  scenario_count: 30
+  error_trim: 0.005
+  cvar_level: 0.9
+  risk_weight: 0.25                # extra price on overload in the worst scenarios (CVaR), as a
+                                   # multiple of overload_per_kwh
+  smoothness: 0.3                  # CNY per kWh and (CNY/kWh)^2 of hourly price change
+  fairness: average                # "average" caps the mean of the 24 posted prices. "average and
+                                   # bill" also keeps what customers pay per kWh from rising
+
+simulation:                        # ASSUMED driver behaviour is taken from the elasticity decision
+  tuning_days: [2022-07-07, 2022-07-12]
+  tuning_worlds: 60                # random truths used to choose the optimizer's settings
+  worlds: 200                      # random truths used for the intervals
+  noise: 0.05
+  stress_own_elasticity: [-1.5, -1.0, -0.6, -0.4, -0.2, 0.0]
+  risk_grid: [0.0, 0.25, 1.0]
+  smoothness_grid: [0.1, 0.3, 1.0]
+  peak_multipliers: [0.0, 1.0, 10.0]
+  grid_shares: [0.8, 1.0, 1.1]
