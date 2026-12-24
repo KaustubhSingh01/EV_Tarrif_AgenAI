@@ -178,7 +178,7 @@ def test_unexpected_errors_do_not_leak(
     served: Config, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     def broken(*_: object) -> None:
-        raise RuntimeError("secret path D:/somewhere")
+        raise RuntimeError("secret path /srv/somewhere")
 
     monkeypatch.setattr(api.TariffStore, "zone_day", broken)
     reply = TestClient(create_app(served)).get(f"/tariffs/{ZONE}")

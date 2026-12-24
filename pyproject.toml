@@ -2,7 +2,6 @@
 name = "ev-tariff"
 version = "1.0.0+remastered"
 description = "Day-ahead tariff optimization for public EV charging in Shenzhen (Remastered edition)"
-readme = "readme.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "clarabel>=0.11,<0.12",
