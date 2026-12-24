@@ -7,6 +7,7 @@ from collections.abc import Callable
 from typing import Any
 
 from ev_tariff import pipeline
+from ev_tariff.artifacts import use_run
 from ev_tariff.config import Config, load_config
 from ev_tariff.logging_utils import configure_logging, get_logger, log_event
 
@@ -25,10 +26,15 @@ def main() -> int:
     parser.add_argument("--config", default="configs/base.yaml")
     parser.add_argument("--stages", nargs="+", choices=STAGES, default=list(STAGES))
     parser.add_argument("--workers", type=int, default=4, help="processes for the benchmark")
+    parser.add_argument("--use-run", metavar="RUN_ID", help="only go back to an earlier saved run")
     args = parser.parse_args()
     config = load_config(args.config)
     configure_logging(config.paths.logs_dir / "pipeline.log")
     logger = get_logger("cli")
+    if args.use_run:
+        run = use_run(config.paths.artifacts_dir, args.use_run)
+        log_event(logger, "run_selected", run_id=run.run_id)
+        return 0
     for name in args.stages:
         started = time.perf_counter()
         if name == "optimize":

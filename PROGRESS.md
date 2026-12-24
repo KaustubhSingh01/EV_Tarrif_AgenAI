@@ -7,9 +7,9 @@ Status, evidence and decisions for the rebuild described in [PLAN.md](PLAN.md). 
 
 | | |
 |---|---|
-| **Current phase and step** | Phase 4 complete. Next: Phase 5, step 1 (run bundles with checksums) |
-| **Last completed gate** | Gate 4, 2026-12-24 14:58, committed with this entry |
-| **Next exact action** | Build `artifacts.py` runs, `daily.py`, `serving/`, `monitoring/` and `reporting/` |
+| **Current phase and step** | Phase 5 complete. Next: Phase 6, step 1 (Dockerfile and `.dockerignore`) |
+| **Last completed gate** | Gate 5, 2026-12-24 15:20, committed with this entry |
+| **Next exact action** | Write the Dockerfile, the CI workflow and `tests/test_repository.py`, then run everything without raw data |
 | **Active blockers** | None |
 | **Pending approvals** | Deletions (see the last section); Docker install, needed only for a live image build |
 
@@ -27,8 +27,8 @@ Every new shell starts with:
 - [x] **Phase 1** Environment, scaffold, data contracts (`53130a9`)
 - [x] **Phase 2** Elasticity and identification audit (`d6344a2`)
 - [x] **Phase 3** Leak-free probabilistic forecasting (`f361bbf`)
-- [x] **Phase 4** Optimization and independent benchmark
-- [ ] **Phase 5** Artifacts, daily job, monitoring, API
+- [x] **Phase 4** Optimization and independent benchmark (`4eb6ffc`)
+- [x] **Phase 5** Artifacts, daily job, monitoring, API
 - [ ] **Phase 6** Packaging, CI, full regression
 - [ ] **Phase 7** Documentation and handoff
 
@@ -45,6 +45,7 @@ Limit: stop if `C:` drops by more than 0.3 GB (0.322e9 bytes) from the start.
 | 2026-12-24 03:30, Phase 3 | 4,199,104,512 | 134,014,091,264 | **Over the limit:** `C:` has 486 MB less than at the start, all of it one crash dump (D-023) |
 | 2026-12-24, start of Phase 4 | 4,651,225,088 | not recorded | Crash dump deleted with approval. `C:` has 33.7 MB less than at the start |
 | 2026-12-24 14:57, Phase 4 | 4,620,095,488 | 134,000,746,496 | `C:` has 64.9 MB less than at the start |
+| 2026-12-24 15:20, Phase 5 | 4,603,547,648 | 133,951,983,616 | `C:` has 81.4 MB less than at the start |
 
 ## Environment and dependency audit
 
@@ -552,6 +553,68 @@ Guardrail check requested with the approval: the oracle is solved with the same 
 (bounds, ramp, average cap, day-over-day change), its result breaks none of them, and `p_min <= p_cap <= p_max` is
 asserted for every zone before any solve, the oracle's included.
 
+### Phase 5
+
+```
+> python scripts/run_pipeline.py --workers 5             exit 0   all six stages from the raw files, 5.6 min
+stage_ok ingest 0.7 s, elasticity 48.7 s, forecast 35.3 s, optimize 249.9 s, bundle 0.8 s, dashboard 0.4 s
+compared with Phase 4: 3,278 values in four reports, 0 changed (solve times left out); predictions, tariffs,
+  trade-off table and model files identical
+run 20261224T094344Z-6857b6b4   commit 9d3498301e80, no uncommitted changes, 12 files with checksums, 12.2 MB
+
+> python scripts/run_daily_job.py --date 2022-07-13 ... 2022-07-18 --mode shadow      six runs, exit 0 each
+OPTIMAL every day, 3.0 to 3.3 s, no fallback, no alerts
+stored prices against the benchmark's: 35,568 compared, 0 different, largest gap 0 CNY/kWh
+
+> python scripts/run_daily_job.py --date 2022-07-19 --mode publish --force-fallback-test                exit 0
+"fallback_triggered": true, "fallback_reason": "ForcedFallbackError: requested with --force-fallback-test",
+"solver_status": "NOT_SOLVED", "prices": 5928, "alerts": ["fallback_rate"]
+> python scripts/run_daily_job.py --mode publish         (default day, 2022-07-19)                      exit 0
+"fallback_triggered": false, "solver_status": "OPTIMAL", "solve_seconds": 3.04, "prices": 5928
+> python scripts/run_daily_job.py --date 2022-07-12                                                     exit 1
+"The model was trained on data up to 2022-07-12, so it cannot price 2022-07-12 honestly"
+> python scripts/run_daily_job.py --date 2022-07-21                                                     exit 1
+"Pricing 2022-07-21 needs prices and demand for at least the 7 days before it. The data cover ..."
+database: 35,568 shadow rows, 5,928 published rows, integrity_check ok
+
+> uvicorn ev_tariff.serving.api:create_app --factory     real server, asked with curl
+/health 200   /ready 200 (27 ms)   /tariffs/summary 200 (48 ms)   /tariffs/102 200 (6 ms)   /metrics 200
+unknown zone 404   unknown day 404   zone "abc" 422   date "tomorrow" 422   POST 405
+```
+
+Monitoring after the last job, on the six days since training:
+
+| Check | Value | Allowed | Status |
+|---|---|---|---|
+| Forecast error, share of the best simple baseline | 0.946 | up to 1.00 | ok |
+| Forecast error, share of the backtest's | 0.898 | up to 1.25 | ok |
+| Coverage of the 80% interval | 0.841 | 0.70 to 0.90 | ok |
+| Largest input shift (PSI) | 0.089 | up to 0.25 | ok |
+| Fallback rate, last 8 jobs | 0.125 | up to 0.05 | **alert**, caused by the forced fallback |
+| Solve time, 95th percentile | 3.3 s | up to 30 s | ok |
+| Zone-hours expected above the limit | 0.008 | up to 0.10 | ok |
+
+The WAPE measured here, 15.63%, is the holdout figure of Gate 3, reached through a separate code path.
+
+Dashboard: 4.9 MB, one file, no network access needed. Opened in a browser at 1280 and 375 pixels: no console
+errors, six charts, each with a table. Tests recompute its headline numbers from the reports, change the reports
+and check that every headline number changes, and check that the page template holds no digits.
+
+```
+tests in five parallel parts: 73 + 52 + 16 + 47 + 68 = 256 passed, all exit 0
+  new here: test_artifacts 21, test_daily_job 16, test_api 37, test_drift 14, test_dashboard 10
+> ruff check src tests scripts                           All checks passed!
+> ruff format --check src tests scripts                  60 files already formatted
+> mypy src                                               Success: no issues found in 42 source files
+edition misnamed: 0     C: paths in code: 0
+C: free 4,603,547,648    change since start -81,408,000 bytes    within the limit
+```
+
+One warning remains: Starlette recommends `httpx2` for its test client. It is not on the approved download list,
+and the locked `httpx` works, so it was not added.
+
+**Gate 5: passed.**
+
 ## Decision log
 
 **D-001, 2026-12-24. One repository, history copied.** The real history was in
@@ -720,6 +783,26 @@ unchanged.
 which most energy is sold. *Decision:* keep the rule as specified, report the bill effect next to every gain, and
 offer the stricter rule as a setting (`fairness: average and bill`). *Impact:* with the stricter rule almost all
 of the profit gain disappears. Which rule to run is a business decision, not a modelling one.
+
+**D-032, 2026-12-24. Runs.** A run holds the model and the reports that judged it. It is saved only if all reports
+come from the same configuration, the processed data are unchanged since they were checked, and the forecast and
+optimization gates passed. It is never overwritten. *Alert limits are not part of the configuration digest,*
+because they cannot change a result. *Impact on PLAN.md section 12:* the pointer also holds the manifest's
+checksum, so going back to an earlier run needs `run_pipeline.py --use-run RUN_ID` instead of editing the file.
+
+**D-033, 2026-12-24. Daily job.** (1) Benchmark and job call the same function for everything known at midnight, so the
+tariffs that go out are the ones that were judged. (2) The price rules stay as they were on the first day of an
+unbroken series of tariffs. Otherwise the cap would follow the optimizer's own prices. (3) A missing or damaged
+model, an incomplete forecast or a solver problem leads to the fallback tariff. (4) If yesterday's prices are missing,
+or the model has already seen the day, nothing is published, because no rule could be checked. (5) A forced
+fallback counts in the fallback rate, since that tariff was really stored.
+
+**D-034, 2026-12-24. The stress chart draws three tariffs, the table lists five.** *Reason:* the lines cross, and with
+five colors two pairs could not be told apart (color difference 0.4 for color-blind readers, 9.8 for others).
+
+**D-035, 2026-12-24. Prices are stored as solved, not rounded to a payable unit.** *Reason:* rounding would change
+tariffs after the holdout was scored. A real operator would add the price step to the optimizer's rules and
+score again. Listed under limitations.
 
 ## Ready to delete, awaiting user confirmation
 

@@ -89,8 +89,8 @@ src/ev_tariff/
   optimization/  response.py, rules.py, limits.py, formulation.py, robust.py, guardrails.py, policies.py
   simulation/    evaluator.py, oracle.py, window.py, judge.py, benchmark.py
   monitoring/    drift.py
-  reporting/     dashboard.py, readme_tables.py
-  serving/       api.py
+  reporting/     dashboard.py, dashboard.html, readme_tables.py
+  serving/       store.py, api.py
 tests/          one file per contract, plus a synthetic city fixture
 legacy/         original notebook, its requirements and the audit report
 data/ models/ artifacts/ logs/     local only, never tracked
@@ -338,9 +338,12 @@ Optimizer weights are chosen on 7-12 July only: the largest smoothness and risk 
 
 - **Runs:** `artifacts/runs/<run_id>/manifest.json` records the git commit, config hash, dataset hashes,
   versions, metrics and a SHA-256 for every file. Models load only after their checksum matches.
-  `artifacts/latest_run.json` points to the current run.
+  `artifacts/latest_run.json` points to the current run. A run is saved only if its reports share one
+  configuration, the data are unchanged and Gates 3 and 4 passed (D-032).
 - **Daily job:** `scripts/run_daily_job.py --date ... --mode shadow|publish [--force-fallback-test]`
-  writes to SQLite. It refuses a model trained on or after the target date.
+  writes to SQLite. It refuses a model trained on or after the target date, and days whose previous day has
+  no data. Any other failure leads to the fallback tariff. It shares the code that collects what is known at
+  midnight with the benchmark, so both give the same tariffs (D-033).
 - **Monitoring:** rolling WAPE against the baseline, interval coverage, fallback rate, solve time,
   overload alerts and input drift (PSI).
 - **API:** read-only FastAPI service with `/health`, `/ready`, `/tariffs/{zone_id}`, `/tariffs/summary`
@@ -371,6 +374,6 @@ Optimizer weights are chosen on 7-12 July only: the largest smoothness and risk 
 ## 12. Rollback
 
 - Each passed gate is one commit. To undo a phase, use `git revert`, or branch from the last good gate.
-- Generated output is grouped by run. Pointing `artifacts/latest_run.json` at an earlier run restores it.
+- Generated output is grouped by run. `python scripts/run_pipeline.py --use-run RUN_ID` goes back to an earlier one.
 - The original history, notebook, data and clones stay on disk until their removal is approved.
 - If the optimizer, a model or a check fails in the daily job, the static fallback tariff is used.

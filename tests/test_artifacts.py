@@ -19,6 +19,7 @@ from ev_tariff.artifacts import (
     read_json,
     save_run,
     sha256_file,
+    use_run,
     write_json,
 )
 from ev_tariff.config import Config
@@ -82,6 +83,19 @@ def test_a_run_is_never_overwritten(folder: Path) -> None:
         save_run(folder, "first", {"one.txt": folder / LATEST_FILE}, {})
     assert sha256_file(folder / RUN / "one.txt") == before
     assert load_run(folder).run_id == "first"
+
+
+def test_going_back_to_an_earlier_run(folder: Path) -> None:
+    source = folder / RUN / "one.txt"
+    save_run(folder, "second", {"one.txt": source}, {})
+    assert load_run(folder).run_id == "second"
+    assert use_run(folder, "first").run_id == load_run(folder).run_id == "first"
+    source.write_text("changed", encoding="utf-8")
+    use_run(folder, "second")
+    for wanted, message in (("first", "does not match"), ("third", "no saved run third")):
+        with pytest.raises(ArtifactError, match=message):
+            use_run(folder, wanted)
+    assert load_run(folder).run_id == "second", "a refused run does not become the latest"
 
 
 def test_a_failed_save_keeps_the_previous_run(folder: Path) -> None:

@@ -47,8 +47,6 @@ COLOR = {
     STOCHASTIC: "#338ced",
     POINT: "#e76624",
     FLAT: "#00a888",
-    TIME_OF_USE: "#d28e05",
-    ORACLE: "#e24d8b",
     HISTORICAL: MUTED,
 }
 NAME = {
@@ -143,7 +141,14 @@ def _figure(traces: Sequence[Any], height: int, **layout: Any) -> go.Figure:
         plot_bgcolor=SURFACE,
         font={"family": 'system-ui, -apple-system, "Segoe UI", sans-serif', "color": INK},
         hoverlabel={"bgcolor": "#242424", "bordercolor": AXIS, "font": {"color": INK}},
-        legend={"orientation": "h", "y": 1.0, "yanchor": "bottom", "x": 0, "font": {"color": INK}},
+        legend={
+            "orientation": "h",
+            "y": 1.0,
+            "yanchor": "bottom",
+            "x": 0,
+            "font": {"color": INK},
+            "traceorder": "normal",
+        },
         **layout,
     )
     return figure
@@ -311,7 +316,7 @@ def pareto_card(results: Results) -> Card:
             for name, row, breaks, used in points
         ],
         480,
-        xaxis=_axis("Average price customers pay, CNY/kWh", range=_padded(points, 0.22)),
+        xaxis=_axis("Average price customers pay, CNY/kWh", range=_padded(points, 0.3)),
         yaxis=_axis("Operating value, million CNY", rangemode="tozero"),
     )
     text = (
@@ -355,7 +360,9 @@ def _padded(points: Sequence[tuple[str, dict[str, Any], bool, bool]], share: flo
 def stress_card(results: Results) -> Card:
     stress = results.benchmark["stress_own_elasticity"]
     levels = sorted(stress, key=float)
-    shown = (STOCHASTIC, POINT, FLAT, TIME_OF_USE, ORACLE)
+    drawn = (STOCHASTIC, POINT, FLAT)  # more crossing lines could not be told apart by color
+    shown = (*drawn, TIME_OF_USE, ORACLE)
+    worst = levels[0]
 
     def gain(level: str, policy: str) -> float:
         row = stress[level]
@@ -371,16 +378,34 @@ def stress_card(results: Results) -> Card:
                 COLOR[policy],
                 hovertemplate="%{y:+.1f}%",
             )
-            for policy in shown
+            for policy in drawn
         ],
         440,
         hovermode="x unified",
-        xaxis=_axis("Own-price elasticity of the simulated drivers", showgrid=False),
+        xaxis=_axis(
+            "Own-price elasticity of the simulated drivers",
+            showgrid=False,
+            range=[1.25 * float(worst), 0.03],  # room for the names at the left end
+            tickvals=[float(level) for level in levels],
+        ),
         yaxis=_axis("Operating value against the historical tariff", ticksuffix="%"),
-        shapes=[_reference_line("y", 0)],
-        annotations=[_reference_name("Historical tariff: 0%", y=0)],
+        shapes=[_reference_line("y", 0) | {"xref": "x", "x0": float(worst), "x1": 0}],
+        annotations=[
+            _reference_name("Historical tariff", y=0),
+            *(
+                {
+                    "text": NAME[policy],
+                    "x": float(worst),
+                    "y": gain(worst, policy),
+                    "xanchor": "right",
+                    "xshift": -8,
+                    "showarrow": False,
+                    "font": {"color": INK, "size": 12},
+                }
+                for policy in drawn
+            ),
+        ],
     )
-    worst = levels[0]
     text = (
         "Each tariff was set without knowing how drivers would react. Here the simulated drivers"
         f" react more strongly (left) or hardly at all (right). At {worst} the risk-aware tariff"
@@ -542,7 +567,8 @@ def zone_card(results: Results) -> tuple[Card, dict[str, dict[str, list[float]]]
     )
     intervals = results.forecast["holdout"]["intervals"]["calibrated"]
     text = (
-        "The band is the forecast made before each day began. Over all zones it covered"
+        f"Pick one of the {ZONES_IN_DETAIL} zones with the most energy. The band is the forecast"
+        " made before each day began. Over all zones it covered"
         f" {100 * intervals['coverage']:.0f}% of the hours. The real load happened at the"
         " historical prices. The blue line is the simulator's answer to the optimized ones."
     )
@@ -644,9 +670,10 @@ def _table(head: Sequence[str], rows: Sequence[Sequence[Any]], key: str) -> str:
 
 
 def _section(card: Card, control: str = "") -> str:
+    title = escape(card.title)
     return (
-        f'<section class="card"><h2>{escape(card.title)}</h2><p>{escape(card.text)}</p>{control}'
-        f'<div id="{card.key}" role="img" aria-label="{escape(card.title)}"></div>'
+        f'<section class="card"><h2>{title}</h2><p>{escape(card.text)}</p>{control}'
+        f'<div class="plot"><div id="{card.key}" role="img" aria-label="{title}"></div></div>'
         f"{_table(card.head, card.rows, card.key)}</section>"
     )
 
@@ -666,7 +693,7 @@ def render(results: Results) -> str:
         elasticity_card(results),
         zone,
     ]
-    options = "".join(f'<option value="{key}">Zone {key}</option>' for key in zone_data)
+    options = "".join(f"<option>{key}</option>" for key in zone_data)
     picker = f'<label class="picker">Zone <select id="zone-picker">{options}</select></label>'
     days, manifest = results.benchmark["days"], results.manifest
     return Template(TEMPLATE.read_text(encoding="utf-8")).substitute(

@@ -107,6 +107,15 @@ def save_run(
         folder / MANIFEST_FILE,
         {"run_id": run_id, "edition": EDITION, **details, "files": checksums},
     )
+    return use_run(artifacts_dir, run_id)
+
+
+def use_run(artifacts_dir: Path, run_id: str) -> Run:
+    """Make a saved run the latest one, for example to go back to an earlier model."""
+    folder = artifacts_dir / RUNS_DIR / run_id
+    if not (folder / MANIFEST_FILE).is_file():
+        raise ArtifactError(f"There is no saved run {run_id}")
+    _verify(folder, read_json(folder / MANIFEST_FILE)["files"])
     pointer = {"run_id": run_id, "manifest_sha256": sha256_file(folder / MANIFEST_FILE)}
     write_json(artifacts_dir / LATEST_FILE, pointer)
     return load_run(artifacts_dir)
