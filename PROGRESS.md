@@ -7,11 +7,11 @@ Status, evidence and decisions for the rebuild described in [PLAN.md](PLAN.md). 
 
 | | |
 |---|---|
-| **Current phase and step** | Phase 6 complete. Next: Phase 7, step 1 (README from a saved run) |
-| **Last completed gate** | Gate 6, 2026-12-24 15:25, committed with this entry |
-| **Next exact action** | Add `reporting/readme_tables.py`, rewrite `readme.md`, run the pipeline once more, close the ledger |
+| **Current phase and step** | **COMPLETE — Ready for Review / Push** |
+| **Last completed gate** | Gate 7, 2026-12-24 16:03, committed with this entry |
+| **Next exact action** | None in the code. Review, then `git push -u origin feat/remastered` |
 | **Active blockers** | Live image build only: `[BLOCKED: Confirm Docker disk image is on D:\]`. CI builds the image after the first push |
-| **Pending approvals** | Deletions (see the last section); Docker install, needed only for a live image build |
+| **Pending approvals** | Push of `feat/remastered`; deletions (see the last section); Docker install, needed only for a live image build |
 
 Every new shell starts with:
 
@@ -29,8 +29,8 @@ Every new shell starts with:
 - [x] **Phase 3** Leak-free probabilistic forecasting (`f361bbf`)
 - [x] **Phase 4** Optimization and independent benchmark (`4eb6ffc`)
 - [x] **Phase 5** Artifacts, daily job, monitoring, API (`8e7ca91`)
-- [x] **Phase 6** Packaging, CI, full regression. Live image build: `[BLOCKED: Confirm Docker disk image is on D:\]`
-- [ ] **Phase 7** Documentation and handoff
+- [x] **Phase 6** Packaging, CI, full regression (`daea83a`). Live image build: `[BLOCKED: Confirm Docker disk image is on D:\]`
+- [x] **Phase 7** Documentation and handoff (`c024296`, closed with this entry)
 
 ## Drive space audit
 
@@ -47,6 +47,7 @@ Limit: stop if `C:` drops by more than 0.3 GB (0.322e9 bytes) from the start.
 | 2026-12-24 14:57, Phase 4 | 4,620,095,488 | 134,000,746,496 | `C:` has 64.9 MB less than at the start |
 | 2026-12-24 15:20, Phase 5 | 4,603,547,648 | 133,951,983,616 | `C:` has 81.4 MB less than at the start |
 | 2026-12-24 15:25, Phase 6 | 4,602,380,288 | 133,847,121,920 | `C:` has 82.6 MB less than at the start. A clean clone and an image dry run are on `D:` |
+| 2026-12-24 16:03, Phase 7 | 4,616,339,456 | 133,642,780,672 | `C:` has 68.6 MB less than at the start, `D:` 1.14 GB less |
 
 ## Environment and dependency audit
 
@@ -105,6 +106,8 @@ Filled in by later phases from saved artifacts. Audit figures below were recompu
 | Phase 4 | stochastic_cvar_qp | Same | +30.4% (+25.5% to +34.8%); vs flat +13.8% (+11.2% to +16.5%) |
 | Phase 4 | stochastic_cvar_qp | Central case | Customers pay +11.3% per kWh; reaches 80% of the gain possible with perfect foresight |
 | Phase 4 | Same, usual bill held constant | Central case | Operating value +1.8%, energy over the assumed limit -42% |
+| Phase 7 | stochastic_cvar_qp, source of the gain | Central case | Nights +1,976, other hours -630, peaks and overloads +244 thousand CNY |
+| Phase 7 | Everything, rebuilt in a fresh clone | Raw files | 3,768 report values identical. Only solve times and the optional neural entry differ |
 
 ## Gate evidence
 
@@ -665,6 +668,76 @@ C: free 4,602,380,288    change since start -82,575,360 bytes    within the limi
 
 **Gate 6: passed**, except for the live image build, which stays blocked as agreed.
 
+### Phase 7
+
+The README's commands, word for word in PowerShell, in a fresh clone of `7f46f56` on `D:`:
+
+```
+> . .\scripts\env_d_drive.ps1                               OK: temp and caches point to D:\DEV_CACHE
+> python -m venv .venv ; ... pip install uv==0.14.0         Successfully installed uv-0.14.0              exit 0
+> .\.venv\Scripts\uv.exe sync --locked                     Installed 59 packages in 2.57s                exit 0
+> .\.venv\Scripts\python.exe -m pytest                     282 passed, 3 skipped, 1 warning in 42.86s    exit 0
+  C: changed by -405504 bytes
+> ... scripts\run_pipeline.py                               from the nine raw files, 361 s                exit 0
+> ... scripts\run_daily_job.py --mode publish               2022-07-19, 247 zones, OPTIMAL, alerts []     exit 0
+> ... scripts\run_daily_job.py --date 2022-07-19 --mode shadow              OPTIMAL, alerts []            exit 0
+> ... scripts\run_daily_job.py --mode publish --force-fallback-test         fallback tariff, 1 alert      exit 0
+> ... scripts\run_pipeline.py --use-run 20261224T102301Z-6857b6b4           run_selected                  exit 0
+> ... -m uvicorn ev_tariff.serving.api:create_app --factory --port 8000
+  /health /ready /docs /tariffs/102 /tariffs/summary /metrics 200, /tariffs/999999 404, server stopped
+```
+
+`Invoke-Item` was left out, because it opens a window. The dashboard was checked in the app's own browser instead.
+
+The run rebuilt there against run `20261224T094344Z-6857b6b4`, which the README describes:
+
+```
+data_quality_report.json       110 values, 0 differ
+elasticity_report.json         372 values, 0 differ
+input_reference.json           577 values, 0 differ
+optimization_benchmark.json   2113 values, 60 differ, all of them solve times
+forecast_report.json          differs only in the optional comparison with a neural network, which was not run there
+forecast_predictions.parquet, policy_tariffs.parquet      identical
+three model files, optimization_pareto.csv                identical bytes
+README written there: one line differs, the one that names the run and the code version
+```
+
+Final checks on `c024296`:
+
+```
+fresh clone, no data      94 + 52 + 16 + 47 + 75 = 284 passed, 3 skipped (they need the real data or a saved run), 0 failed
+this folder, with data    73 + 52 + 16 + 47 + 99 = 287 passed, 0 skipped, 0 failed
+ruff check, ruff format (64 files), mypy (44 files)       clean in both places, all exit 0
+uv lock --check                                           Resolved 60 packages in 1ms    exit 0
+```
+
+README: the results, settings and data tables come from the saved run. 9 tests cover them, the links, the named files and the
+command options. They caught 9 of 9 deliberate mistakes. All 35 formulas were rendered with MathJax without an error.
+
+Found and corrected in this phase:
+
+- **A file location rule was broken once.** At 14:57, in Phase 4, one test command was started without the `D:` settings. It
+  wrote 18 files with synthetic test data, 5.33 MB, to the temp folder on `C:`. Tests now stay on the project's
+  drive in any shell, checked by running 85 of them with the temp folder set to `C:`: no new file there. The
+  files are on the deletion list. The folders of pip, uv, conda and Python on `C:` hold no new file.
+- **The README hid a fact that this ledger and the dashboard showed:** the historical tariff breaks the average cap in 71
+  zones. Both now use the same label and sentence, and a test compares them with the report.
+- The README row on local time named a test file that did not check it. The test exists now. It expects the cheapest
+  hours to be 0 to 7. Read as UTC, as in the old notebook, they would be 16 to 23.
+- The README spoke of CI as if it had already run. It has not, because nothing was pushed.
+- The Gate 5 commit was made without a full test run at that moment. The full run passed minutes later on the same code.
+- The Gate 6 entry was corrected: its time, one shortened test message, and two claims that said more than had been
+  checked.
+
+```
+edition misnamed     0
+tracked data, models, databases    0 (the one CSV is the synthetic zone list)
+C: free 4,616,339,456    change since start -68,616,192 bytes    limit -322,000,000
+D: free 133,642,780,672    change since start -1,138,593,792 bytes
+```
+
+**Gate 7: passed.** Open: the image build and the first CI run, which both need GitHub or Docker.
+
 ## Decision log
 
 **D-001, 2026-12-24. One repository, history copied.** The real history was in
@@ -888,14 +961,24 @@ any number would be invented. *Impact:* the real gain may be smaller where price
 
 ## Ready to delete, awaiting user confirmation
 
-Nothing here has been deleted or changed. Each item was checked before it was listed.
+Nothing here has been deleted or changed. Each item was checked before it was listed. 1 MB is 1,000,000 bytes.
 
 | Item | Size | Why it is redundant |
 |---|---|---|
-| `D:\PROJECTS\EV_Tarrif_AgenAIn` | 2.47 MB, 60 files | Its history, readme, notebook and requirements are all in this repo now (hashes match) |
-| `D:\PROJECTS\EV_Tarrif_AgenAI\EV_Tarrif_AgenAI` | 1.30 MB, 31 files | Stale clone, two commits behind, clean, nothing unique |
+| `D:\PROJECTS\EV_Tarrif_AgenAIn` | 2.59 MB, 60 files | Its history, readme, notebook and requirements are all in this repo now (hashes match) |
+| `D:\PROJECTS\EV_Tarrif_AgenAI\EV_Tarrif_AgenAI` | 1.36 MB, 31 files | Stale clone, two commits behind, clean, nothing unique |
 | `D:\PROJECTS\EV_Tarrif_AgenAI\.ipynb_checkpoints` | 0.02 MB, 1 file | Identical to the notebook in commit `f61df49` |
-| `D:\PROJECTS\EV_Tarrif_AgenAI\models\stage2_rf_demand_model.pkl` | 1,353 MB | Old random forest. Less accurate than "same time yesterday" and not used by the new code |
+| `D:\PROJECTS\EV_Tarrif_AgenAI\models\stage2_rf_demand_model.pkl` | 1,419 MB | Old random forest. Less accurate than "same time yesterday" and not used by the new code |
+
+Temporary files from this rebuild. Nothing in the project needs them:
+
+| Item | Frees | What it is |
+|---|---|---|
+| `C:\Users\Lenovo\AppData\Local\Temp\pytest-of-LENOVO` | 5.3 MB, 18 files | Synthetic test data, written there by mistake (see Phase 7) |
+| Everything inside `D:\DEV_CACHE\tmp` | 311 MB | Test clones, older runs for comparison, scratch scripts, downloaded pages |
+| `D:\PROJECTS\EV_Tarrif_AgenAI\tmp` | 39 MB | Synthetic test data, ignored by Git |
+
+Keep `D:\DEV_CACHE\uv`. It shares its files with `.venv`, so deleting it would free only 23 MB.
 
 `data\processed\` also holds six CSVs from the old notebook (14 MB). They are kept: the audit report
 refers to them, and they are not redundant copies of anything in git.
